@@ -1,0 +1,33 @@
+﻿/* Lista de barcodes (DEPOSITCONTAINER com CONTAINERTYPE = 21)
+   Devolve so as colunas necessarias, para a lista carregar depressa:
+   CONTAINERNUMBER, o numero inicial (INITIALCONTAINERNMB), DECLAREDAMOUNT, CONTAINERSTATUS e a referencia do deposito.
+   O nome da coluna do numero inicial e procurado na tabela (comeca por INITIALCONTAINER), por isso nao depende da grafia exata.
+   A denominacao e calculada na pagina: DECLAREDAMOUNT / 10000. */
+SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;
+
+DECLARE @init sysname =
+(
+    SELECT TOP 1 COLUMN_NAME
+    FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_NAME = 'DEPOSITCONTAINER' AND COLUMN_NAME LIKE 'INITIALCONTAINER%'
+    ORDER BY CASE WHEN COLUMN_NAME = 'INITIALCONTAINERNMB' THEN 0 ELSE 1 END, COLUMN_NAME
+);
+
+IF @init IS NULL
+BEGIN
+    RAISERROR('Nao existe nenhuma coluna INITIALCONTAINER... na tabela DEPOSITCONTAINER.', 16, 1);
+    RETURN;
+END;
+
+DECLARE @sql nvarchar(max) = N'
+SELECT dc.CONTAINERNUMBER,
+       dc.' + QUOTENAME(@init) + N' AS INITIALCONTAINERNMB,
+       dc.DECLAREDAMOUNT,
+       dc.CONTAINERSTATUS,
+       d.DEPOSITREFERENCE
+FROM DEPOSITCONTAINER dc
+LEFT JOIN DEPOSIT d ON d.DEPOSITID = dc.DEPOSITID
+WHERE dc.CONTAINERTYPE = 21
+ORDER BY dc.CONTAINERNUMBER;';
+
+EXEC sp_executesql @sql;

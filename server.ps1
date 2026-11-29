@@ -1,0 +1,450 @@
+# Journal Viewer - versao PowerShell (sem npm, sem instalacoes)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $MyInvocation.MyCommand.Path
+$cfg  = Get-Content (Join-Path $root 'config.json') -Raw | ConvertFrom-Json
+Add-Type -AssemblyName System.Data
+$inv = [Globalization.CultureInfo]::InvariantCulture
+$script:sim = @{}   # simulacoes feitas (referencia -> hora)
+
+$cs = New-Object System.Data.SqlClient.SqlConnectionStringBuilder
+$cs['Data Source']     = $cfg.server          # aceita SERVIDOR, SERVIDOR\INSTANCIA ou SERVIDOR,PORTA
+$cs['Initial Catalog'] = $cfg.database
+if ($cfg.integratedSecurity) { $cs['Integrated Security'] = $true }
+else { $cs['User ID'] = $cfg.user; $cs['Password'] = $cfg.password }
+$cs['Encrypt'] = [bool]$cfg.encrypt
+$cs['TrustServerCertificate'] = [bool]$cfg.trustServerCertificate
+$cs['Connect Timeout'] = 15
+
+# ---------- JSON feito a mao (evita ConvertTo-Json) ----------
+function JStr([string]$s) {
+  $s = $s.Replace('\', '\\').Replace('"', '\"').Replace("`r", '\r').Replace("`n", '\n').Replace("`t", '\t')
+  if ($s -match '[\x00-\x1f]') {
+    $s = [regex]::Replace($s, '[\x00-\x1f]', { param($m) '\u{0:x4}' -f [int][char]$m.Value })
+  }
+  return '"' + $s + '"'
+}
+function JVal($v) {
+  if ($v -is [DBNull] -or $null -eq $v) { return 'null' }
+  if ($v -is [bool]) { if ($v) { return 'true' } else { return 'false' } }
+  if ($v -is [int] -or $v -is [long] -or $v -is [int16] -or $v -is [byte]) { return $v.ToString($inv) }
+  if ($v -is [decimal]) { return $v.ToString($inv) }
+  if ($v -is [double] -or $v -is [single]) {
+    if ([double]::IsNaN([double]$v) -or [double]::IsInfinity([double]$v)) { return 'null' }
+    return ([double]$v).ToString('R', $inv)
+  }
+  if ($v -is [datetime]) { return JStr ($v.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", $inv)) }
+  if ($v -is [byte[]]) { return JStr ('0x' + (($v | ForEach-Object { $_.ToString('X2') }) -join '')) }
+  return JStr ([string]$v.ToString())
+}
+
+function Send-Bytes($ctx, [byte[]]$bytes, [string]$type, [int]$status = 200) {
+  $ctx.Response.StatusCode = $status
+  $ctx.Response.ContentType = $type
+  $ctx.Response.ContentLength64 = $bytes.Length
+  $ctx.Response.OutputStream.Write($bytes, 0, $bytes.Length)
+  $ctx.Response.OutputStream.Close()
+}
+function Send-Json($ctx, [string]$json, [int]$status = 200) {
+  Send-Bytes $ctx ([Text.Encoding]::UTF8.GetBytes($json)) 'application/json; charset=utf-8' $status
+}
+function Send-Error($ctx, [string]$msg, [int]$status = 500) {
+  Send-Json $ctx ('{"error":' + (JStr $msg) + '}') $status
+}
+
+
+function Get-Qs($ctx, [string]$name) {
+  $q = $ctx.Request.Url.Query
+  if ([string]::IsNullOrEmpty($q)) { return '' }
+  foreach ($pair in $q.TrimStart('?').Split('&')) {
+    $kv = $pair.Split('=', 2)
+    if ($kv[0] -eq $name) {
+      if ($kv.Length -lt 2) { return '' }
+      return [Uri]::UnescapeDataString($kv[1].Replace('+', ' '))
+    }
+  }
+  return ''
+}
+
+
+function Send-File($ctx, [string]$rel) {
+  Send-Bytes $ctx ([IO.File]::ReadAllBytes((Join-Path $root $rel))) 'text/html; charset=utf-8'
+}
+
+function Handle-Destructive($ctx, [string]$tool) {
+  $sr = New-Object IO.StreamReader($ctx.Request.InputStream, [Text.Encoding]::UTF8)
+  $body = $sr.ReadToEnd() | ConvertFrom-Json
+  $ref = ([string]$body.reference).Trim()
+  if ($tool -eq 'unallocate') {
+    $ref = $ref -replace '\s', ''
+    if ($ref -notmatch '^[A-Za-z0-9_,-]{1,255}$') { Send-Error $ctx 'Referencias invalidas. Usa so letras, numeros e virgulas.' 400; return }
+  }
+  elseif ($ref -notmatch '^[A-Za-z0-9_-]{1,30}$') { Send-Error $ctx 'Referencia invalida.' 400; return }
+  $note = ([string]$body.note).Trim()
+  if (-not $note) { $note = "Issue $ref" }
+  if ($note.Length -gt 30) { $note = $note.Substring(0, 30) }
+  $commit = ($body.mode -eq 'commit')
+  if ($commit) {
+    $conf = ([string]$body.confirm).Trim()
+    if ($tool -eq 'unallocate') { $conf = $conf -replace '\s', '' }
+    if ($conf -cne $ref) { Send-Error $ctx 'A confirmacao nao coincide com a referencia.' 400; return }
+    $t = $script:sim["$tool|$ref"]
+    if (-not $t -or ((Get-Date) - $t).TotalMinutes -gt 30) { Send-Error $ctx 'Faz primeiro uma simulacao desta referencia (valida 30 minutos).' 400; return }
+  }
+  $sqlFile = if ($tool -eq 'unallocate') { 'sql\unallocate_orders.sql' } else { 'sql\delete_deposit.sql' }
+  $sql = Get-Content (Join-Path $root $sqlFile) -Raw -Encoding UTF8
+  $sets = New-Object System.Text.StringBuilder
+  $nSets = 0
+  $conn = New-Object System.Data.SqlClient.SqlConnection $cs.ConnectionString
+  try {
+    $conn.Open()
+    $cmd = $conn.CreateCommand()
+    $cmd.CommandTimeout = 120
+    $cmd.CommandText = $sql
+    if ($tool -eq 'unallocate') {
+      $a = $cmd.Parameters.Add('@ordRef', [System.Data.SqlDbType]::VarChar, 255); $a.Value = $ref
+    } else {
+      $a = $cmd.Parameters.Add('@depositRef', [System.Data.SqlDbType]::VarChar, 30); $a.Value = $ref
+      $b = $cmd.Parameters.Add('@note', [System.Data.SqlDbType]::VarChar, 30); $b.Value = $note
+    }
+    $c = $cmd.Parameters.Add('@commit', [System.Data.SqlDbType]::Bit); $c.Value = $commit
+    $r = $cmd.ExecuteReader()
+    $label = ''
+    do {
+      if ($r.FieldCount -eq 1 -and $r.GetName(0) -eq 'StepMarker') {
+        while ($r.Read()) { $label = [string]$r.GetValue(0) }
+      } else {
+        $n = $r.FieldCount
+        $names = New-Object 'string[]' $n
+        for ($i = 0; $i -lt $n; $i++) { $names[$i] = $r.GetName($i) }
+        $rows = New-Object System.Text.StringBuilder
+        $cnt = 0
+        while ($r.Read()) {
+          $cnt++
+          if ($cnt -le 100) {
+            if ($cnt -gt 1) { [void]$rows.Append(',') }
+            [void]$rows.Append('{')
+            for ($i = 0; $i -lt $n; $i++) {
+              if ($i -gt 0) { [void]$rows.Append(',') }
+              [void]$rows.Append((JStr $names[$i])); [void]$rows.Append(':'); [void]$rows.Append((JVal $r.GetValue($i)))
+            }
+            [void]$rows.Append('}')
+          }
+        }
+        if ($nSets -gt 0) { [void]$sets.Append(',') }
+        [void]$sets.Append('{"step":' + (JStr $label) + ',"count":' + $cnt + ',"columns":[' + (($names | ForEach-Object { JStr $_ }) -join ',') + '],"rows":[' + $rows.ToString() + ']}')
+        $nSets++
+      }
+    } while ($r.NextResult())
+    $r.Close()
+  } finally { $conn.Close() }
+
+  if (-not $commit) { $script:sim["$tool|$ref"] = Get-Date } else { $script:sim.Remove("$tool|$ref") }
+  $logDir = Join-Path $root 'logs'
+  if (-not (Test-Path $logDir)) { New-Item -ItemType Directory -Path $logDir | Out-Null }
+  $mode = $tool.ToUpper() + '-' + $(if ($commit) { 'COMMIT' } else { 'SIMULACAO' })
+  Add-Content (Join-Path $logDir 'delete-audit.log') ("{0:yyyy-MM-dd HH:mm:ss} | {1}\{2} | {3} | {4} | nota={5}" -f (Get-Date), $env:USERDOMAIN, $env:USERNAME, $mode, $ref, $note)
+  $cm = if ($commit) { 'true' } else { 'false' }
+  Send-Json $ctx ('{"reference":' + (JStr $ref) + ',"committed":' + $cm + ',"sets":[' + $sets.ToString() + ']}')
+}
+
+
+function Handle-Tracking($ctx) {
+  $start = Get-Qs $ctx 'start'; $end = Get-Qs $ctx 'end'; $src = Get-Qs $ctx 'source'
+  if ($start -notmatch '^\d{4}-\d{2}-\d{2}$' -or $end -notmatch '^\d{4}-\d{2}-\d{2}$') { Send-Error $ctx 'Datas invalidas. Usa AAAA-MM-DD.' 400; return }
+  $d1 = [datetime]::ParseExact($start, 'yyyy-MM-dd', $inv)
+  $d2 = [datetime]::ParseExact($end, 'yyyy-MM-dd', $inv).AddDays(1)
+  if ($d2 -le $d1) { Send-Error $ctx 'A data de fim tem de ser igual ou posterior a data de inicio.' 400; return }
+  if ($src.Length -gt 100) { $src = $src.Substring(0, 100) }
+  $max = [int]$cfg.maxRows
+  $sql = Get-Content (Join-Path $root 'sql\tracking.sql') -Raw -Encoding UTF8
+  $sb = New-Object System.Text.StringBuilder
+  $count = 0; $truncated = $false; $colsJson = ''
+  $conn = New-Object System.Data.SqlClient.SqlConnection $cs.ConnectionString
+  try {
+    $conn.Open()
+    $cmd = $conn.CreateCommand()
+    $cmd.CommandTimeout = 300
+    $cmd.CommandText = $sql
+    [void]$cmd.Parameters.AddWithValue('@d1', $d1)
+    [void]$cmd.Parameters.AddWithValue('@d2', $d2)
+    [void]$cmd.Parameters.AddWithValue('@src', [string]$src)
+    $r = $cmd.ExecuteReader()
+    $n = $r.FieldCount
+    $names = New-Object 'string[]' $n
+    for ($i = 0; $i -lt $n; $i++) { $names[$i] = $r.GetName($i) }
+    $colsJson = ($names | ForEach-Object { JStr $_ }) -join ','
+    while ($r.Read()) {
+      if ($count -ge $max) { $truncated = $true; break }
+      if ($count -gt 0) { [void]$sb.Append(',') }
+      [void]$sb.Append('{')
+      for ($i = 0; $i -lt $n; $i++) {
+        if ($i -gt 0) { [void]$sb.Append(',') }
+        [void]$sb.Append((JStr $names[$i])); [void]$sb.Append(':'); [void]$sb.Append((JVal $r.GetValue($i)))
+      }
+      [void]$sb.Append('}')
+      $count++
+    }
+    $r.Close()
+  } finally { $conn.Close() }
+  $tr = if ($truncated) { 'true' } else { 'false' }
+  Send-Json $ctx ('{"start":' + (JStr $start) + ',"end":' + (JStr $end) + ',"columns":[' + $colsJson + '],"rows":[' + $sb.ToString() + '],"truncated":' + $tr + ',"max":' + $max + '}')
+}
+
+
+function Handle-Messages($ctx) {
+  # EXEC usp_search_messages '<texto>'  (vazio = todas as mensagens, mais recentes primeiro); os restantes filtros sao feitos na pagina
+  $text = Get-Qs $ctx 'text'
+  if ($text.Length -gt 30) { $text = $text.Substring(0, 30) }   # o procedimento aceita no maximo 30 caracteres
+  $max = 5000
+  if ($cfg.messagesMax) { $max = [int]$cfg.messagesMax }
+  $sb = New-Object System.Text.StringBuilder
+  $count = 0; $truncated = $false; $colsJson = ''
+  $conn = New-Object System.Data.SqlClient.SqlConnection $cs.ConnectionString
+  try {
+    $conn.Open()
+    $chk = $conn.CreateCommand()
+    $chk.CommandText = "SELECT OBJECT_ID(N'dbo.usp_search_messages', N'P')"
+    $exists = $chk.ExecuteScalar()
+    if ($null -eq $exists -or $exists -is [DBNull]) {
+      Send-Json $ctx '{"code":"missing_procedure","error":"O procedimento usp_search_messages nao existe nesta base de dados."}' 404
+      return
+    }
+    $cmd = $conn.CreateCommand()
+    $cmd.CommandType = [System.Data.CommandType]::StoredProcedure
+    $cmd.CommandText = 'dbo.usp_search_messages'
+    $cmd.CommandTimeout = 600
+    $pp = $cmd.Parameters.Add('@strcontent', [System.Data.SqlDbType]::NVarChar, 30); $pp.Value = $text
+    $r = $cmd.ExecuteReader()
+    $n = $r.FieldCount
+    $names = New-Object 'string[]' $n
+    for ($i = 0; $i -lt $n; $i++) { $names[$i] = $r.GetName($i) }
+    $colsJson = ($names | ForEach-Object { JStr $_ }) -join ','
+    while ($r.Read()) {
+      if ($count -ge $max) { $truncated = $true; $cmd.Cancel(); break }
+      if ($count -gt 0) { [void]$sb.Append(',') }
+      [void]$sb.Append('{')
+      for ($i = 0; $i -lt $n; $i++) {
+        if ($i -gt 0) { [void]$sb.Append(',') }
+        [void]$sb.Append((JStr $names[$i])); [void]$sb.Append(':'); [void]$sb.Append((JVal $r.GetValue($i)))
+      }
+      [void]$sb.Append('}')
+      $count++
+    }
+    try { $r.Close() } catch {}
+  } finally { $conn.Close() }
+  $tr = if ($truncated) { 'true' } else { 'false' }
+  Send-Json $ctx ('{"columns":[' + $colsJson + '],"rows":[' + $sb.ToString() + '],"truncated":' + $tr + ',"max":' + $max + '}')
+}
+
+function Clean-Sql([string]$sql) {
+  # Remove comentarios e qualquer DECLARE das variaveis que a interface ja envia como parametros
+  $sql = [regex]::Replace($sql, '(?s)/\*.*?\*/', '')
+  $sql = [regex]::Replace($sql, '(?m)--[^\r\n]*', '')
+  $sql = [regex]::Replace($sql, '(?ims)\bdeclare\s+@str(startdate|enddate|textsearch|user)\b.*?(?=^\s*(select|with)\b)', '')
+  return $sql
+}
+
+function Handle-Journal($ctx) {
+  $start = Get-Qs $ctx 'start'; $end = Get-Qs $ctx 'end'; $text = Get-Qs $ctx 'text'; $user = Get-Qs $ctx 'user'
+  if ($start -notmatch '^\d{4}-\d{2}-\d{2}$' -or $end -notmatch '^\d{4}-\d{2}-\d{2}$') { Send-Error $ctx 'Datas invalidas. Usa AAAA-MM-DD.' 400; return }
+  $d1 = [datetime]::ParseExact($start, 'yyyy-MM-dd', $inv)
+  $d2 = [datetime]::ParseExact($end, 'yyyy-MM-dd', $inv)
+  if ($d2 -lt $d1) { Send-Error $ctx 'A data de fim tem de ser igual ou posterior a data de inicio.' 400; return }
+  if ($text.Length -gt 120) { $text = $text.Substring(0, 120) }
+  if ($user.Length -gt 100) { $user = $user.Substring(0, 100) }
+  $max = [int]$cfg.maxRows
+  $sql = Get-Content (Join-Path $root 'sql\journal.sql') -Raw -Encoding UTF8
+  $sql = Clean-Sql $sql
+  $sb = New-Object System.Text.StringBuilder
+  $count = 0; $truncated = $false; $colsJson = ''
+  $conn = New-Object System.Data.SqlClient.SqlConnection $cs.ConnectionString
+  try {
+    $conn.Open()
+    $cmd = $conn.CreateCommand()
+    $cmd.CommandTimeout = 120
+    $cmd.CommandText = $sql
+    $p1 = $cmd.Parameters.Add('@strstartdate', [System.Data.SqlDbType]::Date); $p1.Value = $d1
+    $p2 = $cmd.Parameters.Add('@strenddate', [System.Data.SqlDbType]::Date); $p2.Value = $d2
+    $p3 = $cmd.Parameters.Add('@strtextsearch', [System.Data.SqlDbType]::NVarChar, 120); $p3.Value = $text
+    $p4 = $cmd.Parameters.Add('@struser', [System.Data.SqlDbType]::NVarChar, 100); $p4.Value = $user
+    $r = $cmd.ExecuteReader()
+    $n = $r.FieldCount
+    $names = New-Object 'string[]' $n
+    for ($i = 0; $i -lt $n; $i++) { $names[$i] = $r.GetName($i) }
+    $colsJson = ($names | ForEach-Object { JStr $_ }) -join ','
+    while ($r.Read()) {
+      if ($count -ge $max) { $truncated = $true; $cmd.Cancel(); break }
+      if ($count -gt 0) { [void]$sb.Append(',') }
+      [void]$sb.Append('{')
+      for ($i = 0; $i -lt $n; $i++) {
+        if ($i -gt 0) { [void]$sb.Append(',') }
+        [void]$sb.Append((JStr $names[$i])); [void]$sb.Append(':'); [void]$sb.Append((JVal $r.GetValue($i)))
+      }
+      [void]$sb.Append('}')
+      $count++
+    }
+    try { $r.Close() } catch {}
+  } finally { $conn.Close() }
+  $tr = if ($truncated) { 'true' } else { 'false' }
+  Send-Json $ctx ('{"start":' + (JStr $start) + ',"end":' + (JStr $end) + ',"columns":[' + $colsJson + '],"rows":[' + $sb.ToString() + '],"truncated":' + $tr + ',"max":' + $max + '}')
+}
+
+function Handle-InstallProc($ctx) {
+  $sql = Get-Content (Join-Path $root 'sql\usp_search_messages.sql') -Raw -Encoding UTF8
+  $conn = New-Object System.Data.SqlClient.SqlConnection $cs.ConnectionString
+  try {
+    $conn.Open()
+    $chk = $conn.CreateCommand()
+    $chk.CommandText = "SELECT OBJECT_ID(N'dbo.usp_search_messages', N'P')"
+    $exists = $chk.ExecuteScalar()
+    if ($null -ne $exists -and $exists -isnot [DBNull]) { Send-Error $ctx 'O procedimento ja existe. Nao foi alterado.' 409; return }
+    $cmd = $conn.CreateCommand()
+    $cmd.CommandText = $sql
+    [void]$cmd.ExecuteNonQuery()
+  } finally { $conn.Close() }
+  $logDir = Join-Path $root 'logs'
+  if (-not (Test-Path $logDir)) { New-Item -ItemType Directory -Path $logDir | Out-Null }
+  Add-Content (Join-Path $logDir 'delete-audit.log') ("{0:yyyy-MM-dd HH:mm:ss} | {1}\{2} | INSTALL-PROC | usp_search_messages" -f (Get-Date), $env:USERDOMAIN, $env:USERNAME)
+  Send-Json $ctx '{"ok":true}'
+}
+
+function Handle-Dashboard($ctx) {
+  $start = Get-Qs $ctx 'start'; $end = Get-Qs $ctx 'end'
+  if ($start -notmatch '^\d{4}-\d{2}-\d{2}$' -or $end -notmatch '^\d{4}-\d{2}-\d{2}$') { Send-Error $ctx 'Datas invalidas. Usa AAAA-MM-DD.' 400; return }
+  $d1 = [datetime]::ParseExact($start, 'yyyy-MM-dd', $inv)
+  $d2 = [datetime]::ParseExact($end, 'yyyy-MM-dd', $inv).AddDays(1)
+  if ($d2 -le $d1) { Send-Error $ctx 'A data de fim tem de ser igual ou posterior a data de inicio.' 400; return }
+  if (($d2 - $d1).TotalDays -gt 366) { Send-Error $ctx 'Periodo demasiado longo (maximo 366 dias).' 400; return }
+  $sql = Get-Content (Join-Path $root 'sql\dashboard_movements.sql') -Raw -Encoding UTF8
+  $sb = New-Object System.Text.StringBuilder
+  $count = 0; $colsJson = ''
+  $conn = New-Object System.Data.SqlClient.SqlConnection $cs.ConnectionString
+  try {
+    $conn.Open()
+    $cmd = $conn.CreateCommand()
+    $cmd.CommandTimeout = 600
+    $cmd.CommandText = $sql
+    $p1 = $cmd.Parameters.Add('@d1', [System.Data.SqlDbType]::DateTime2); $p1.Value = $d1
+    $p2 = $cmd.Parameters.Add('@d2', [System.Data.SqlDbType]::DateTime2); $p2.Value = $d2
+    $r = $cmd.ExecuteReader()
+    $n = $r.FieldCount
+    $names = New-Object 'string[]' $n
+    for ($i = 0; $i -lt $n; $i++) { $names[$i] = $r.GetName($i) }
+    $colsJson = ($names | ForEach-Object { JStr $_ }) -join ','
+    while ($r.Read()) {
+      if ($count -gt 0) { [void]$sb.Append(',') }
+      [void]$sb.Append('{')
+      for ($i = 0; $i -lt $n; $i++) {
+        if ($i -gt 0) { [void]$sb.Append(',') }
+        [void]$sb.Append((JStr $names[$i])); [void]$sb.Append(':'); [void]$sb.Append((JVal $r.GetValue($i)))
+      }
+      [void]$sb.Append('}')
+      $count++
+    }
+    $r.Close()
+  } finally { $conn.Close() }
+  Send-Json $ctx ('{"start":' + (JStr $start) + ',"end":' + (JStr $end) + ',"columns":[' + $colsJson + '],"rows":[' + $sb.ToString() + ']}')
+}
+
+function Read-Set($r, [int]$max) {
+  $n = $r.FieldCount
+  $names = New-Object 'string[]' $n
+  for ($i = 0; $i -lt $n; $i++) { $names[$i] = $r.GetName($i) }
+  $sb = New-Object System.Text.StringBuilder
+  $count = 0
+  while ($r.Read()) {
+    if ($count -ge $max) { break }
+    if ($count -gt 0) { [void]$sb.Append(',') }
+    [void]$sb.Append('{')
+    for ($i = 0; $i -lt $n; $i++) {
+      if ($i -gt 0) { [void]$sb.Append(',') }
+      [void]$sb.Append((JStr $names[$i])); [void]$sb.Append(':'); [void]$sb.Append((JVal $r.GetValue($i)))
+    }
+    [void]$sb.Append('}')
+    $count++
+  }
+  return ('{"columns":[' + (($names | ForEach-Object { JStr $_ }) -join ',') + '],"rows":[' + $sb.ToString() + ']}')
+}
+
+function Handle-Barcode($ctx) {
+  $raw = Get-Qs $ctx 'codes'
+  $codes = @($raw -split '[\s,;]+' | Where-Object { $_ -ne '' } | Select-Object -Unique)
+  if ($codes.Count -eq 0) { Send-Error $ctx 'Indica pelo menos um barcode.' 400; return }
+  if ($codes.Count -gt 100) { Send-Error $ctx 'Maximo de 100 barcodes por consulta.' 400; return }
+  foreach ($c in $codes) {
+    if ($c -notmatch '^[A-Za-z0-9_.-]{1,60}$') { Send-Error $ctx ('Barcode invalido: ' + $c) 400; return }
+  }
+  $sql = Get-Content (Join-Path $root 'sql\barcode.sql') -Raw -Encoding UTF8
+  $conn = New-Object System.Data.SqlClient.SqlConnection $cs.ConnectionString
+  try {
+    $conn.Open()
+    $cmd = $conn.CreateCommand()
+    $cmd.CommandTimeout = 60
+    $cmd.CommandText = $sql
+    $pp = $cmd.Parameters.Add('@barcodes', [System.Data.SqlDbType]::VarChar, 4000); $pp.Value = ($codes -join ',')
+    $r = $cmd.ExecuteReader()
+    $set1 = Read-Set $r 2000
+    [void]$r.NextResult()
+    $set2 = Read-Set $r 2000
+    [void]$r.NextResult()
+    $set3 = Read-Set $r 2000
+    [void]$r.NextResult()
+    $set4 = Read-Set $r 2000
+    $r.Close()
+  } finally { $conn.Close() }
+  Send-Json $ctx ('{"codes":[' + (($codes | ForEach-Object { JStr $_ }) -join ',') + '],"containers":' + $set1 + ',"units":' + $set2 + ',"receiving":' + $set3 + ',"txncat":' + $set4 + '}')
+}
+
+function Handle-BarcodeList($ctx) {
+  $sql = Get-Content (Join-Path $root 'sql\barcode_list.sql') -Raw -Encoding UTF8
+  $conn = New-Object System.Data.SqlClient.SqlConnection $cs.ConnectionString
+  try {
+    $conn.Open()
+    $cmd = $conn.CreateCommand()
+    $cmd.CommandTimeout = 180
+    $cmd.CommandText = $sql
+    $r = $cmd.ExecuteReader()
+    $set = Read-Set $r 100000
+    $r.Close()
+  } finally { $conn.Close() }
+  Send-Json $ctx $set
+}
+
+$listener = New-Object System.Net.HttpListener
+$listener.Prefixes.Add("http://localhost:$($cfg.port)/")
+$listener.Start()
+Write-Host "Journal Viewer em http://localhost:$($cfg.port)  (Ctrl+C para parar)"
+
+while ($listener.IsListening) {
+  $ctx = $listener.GetContext()
+  try {
+    $path = $ctx.Request.Url.AbsolutePath
+    if ($path -eq '/') { Send-File $ctx 'public\home.html' }
+    elseif ($path -eq '/journal') { Send-File $ctx 'public\index.html' }
+    elseif ($path -eq '/delete') { Send-File $ctx 'public\delete.html' }
+    elseif ($path -eq '/api/delete' -and $ctx.Request.HttpMethod -eq 'POST') { Handle-Destructive $ctx 'deposit' }
+    elseif ($path -eq '/unallocate') { Send-File $ctx 'public\unallocate.html' }
+    elseif ($path -eq '/api/unallocate' -and $ctx.Request.HttpMethod -eq 'POST') { Handle-Destructive $ctx 'unallocate' }
+    elseif ($path -eq '/tracking') { Send-File $ctx 'public\tracking.html' }
+    elseif ($path -eq '/api/tracking') { Handle-Tracking $ctx }
+    elseif ($path -eq '/messages') { Send-File $ctx 'public\messages.html' }
+    elseif ($path -eq '/api/messages') { Handle-Messages $ctx }
+    elseif ($path -eq '/api/messages/install' -and $ctx.Request.HttpMethod -eq 'POST') { Handle-InstallProc $ctx }
+    elseif ($path -eq '/api/journal') { Handle-Journal $ctx }
+    elseif ($path -eq '/progress.js') { Send-Bytes $ctx ([IO.File]::ReadAllBytes((Join-Path $root 'public\progress.js'))) 'text/javascript; charset=utf-8' }
+    elseif ($path -eq '/barcode') { Send-File $ctx 'public\barcode.html' }
+    elseif ($path -eq '/api/barcode') { Handle-Barcode $ctx }
+    elseif ($path -eq '/api/barcode/list') { Handle-BarcodeList $ctx }
+    elseif ($path -eq '/nnpallet') { Send-File $ctx 'public\nnpallet.html' }
+    elseif ($path -eq '/nnpallet.js') { Send-Bytes $ctx ([IO.File]::ReadAllBytes((Join-Path $root 'public\nnpallet.js'))) 'text/javascript; charset=utf-8' }
+    elseif ($path -eq '/vendor/xlsx.core.min.js') { Send-Bytes $ctx ([IO.File]::ReadAllBytes((Join-Path $root 'public\vendor\xlsx.core.min.js'))) 'text/javascript; charset=utf-8' }
+    elseif ($path -eq '/dashboard') { Send-File $ctx 'public\dashboard.html' }
+    elseif ($path -eq '/api/dashboard') { Handle-Dashboard $ctx }
+    else { Send-Bytes $ctx ([Text.Encoding]::UTF8.GetBytes('Nao encontrado')) 'text/plain' 404 }
+  }
+  catch {
+    $detail = $_.Exception.Message + ' | ' + $_.InvocationInfo.PositionMessage
+    Write-Host "Erro: $detail" -ForegroundColor Red
+    try { Send-Error $ctx ('Falha na consulta: ' + $detail) } catch {}
+  }
+}

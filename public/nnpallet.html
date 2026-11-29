@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Converter paletes</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 var(--font-sans);padding:0 0 40px}
+header{display:flex;flex-wrap:wrap;gap:12px 16px;align-items:center;padding:16px 20px;background:var(--surface);border-bottom:1px solid var(--line)}
+header a{color:var(--accent);text-decoration:none}
+h1{margin:0;font-size:20px;font-weight:600}
+main{max-width:980px;margin:0 auto;padding:16px 20px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+label{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}
+input[type=text]{width:100%;height:36px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
+button{height:36px;padding:0 16px;border:1px solid var(--accent);border-radius:6px;background:var(--accent);color:var(--accent-ink);font:inherit;font-weight:500;cursor:pointer;white-space:nowrap}
+button.sec{background:var(--surface);color:var(--ink);border-color:var(--line)}
+button:disabled{opacity:.45;cursor:not-allowed}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.top{display:grid;grid-template-columns:minmax(180px,1fr) minmax(160px,220px);gap:14px;align-items:end}
+.fname{font:500 13px var(--font-mono);word-break:break-all}
+.hint{color:var(--muted);font-size:12px}
+#drop{display:block;border:2px dashed var(--line);border-radius:12px;padding:30px 16px;text-align:center;cursor:pointer;background:var(--drop);color:var(--muted);margin-top:14px}
+#drop.over{border-color:var(--accent);color:var(--ink)}
+#drop b{display:block;color:var(--ink);font-size:15px;margin-bottom:2px}
+#file{position:absolute;opacity:0;width:1px;height:1px}
+#drop:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:14px}
+.ch{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
+.src{font-weight:600;word-break:break-all}
+.card .rm{height:30px;padding:0 10px}
+.po{display:grid;grid-template-columns:minmax(170px,240px) 1fr;gap:14px;align-items:end;margin:12px 0}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:12px 0}
+.kpi{border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+.kpi .l{font-size:11px;color:var(--muted)}
+.kpi .v{font-size:18px;font-weight:600;word-break:break-word}
+.kpi .v.s{font-size:14px}
+ul.chk{list-style:none;margin:8px 0;padding:0}
+ul.chk li{padding:6px 10px;border-radius:6px;margin-bottom:4px;font-size:13px}
+li.e{background:var(--err-bg);color:var(--err)}
+li.w{background:var(--warn-bg);color:var(--warn)}
+li.i{background:var(--ok-bg);color:var(--ok)}
+li.n{background:var(--zebra);color:var(--muted)}
+details summary{cursor:pointer;color:var(--accent);margin-top:6px}
+.scroll{overflow:auto;border:1px solid var(--line);border-radius:6px;margin-top:6px}
+table{border-collapse:collapse;width:max-content;min-width:100%;font:12px var(--font-mono)}
+th,td{padding:4px 10px;text-align:left;white-space:nowrap;border-bottom:1px solid var(--line)}
+th{background:var(--surface);position:sticky;top:0}
+tbody tr:nth-child(even){background:var(--zebra)}
+.act{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px}
+#all{margin-bottom:14px}
+.combo{position:relative}
+.combo input{width:100%}
+.lb{position:absolute;left:0;right:0;top:100%;z-index:20;margin-top:2px;max-height:280px;overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.18)}
+.lb[hidden]{display:none}
+.lb .o{display:flex;gap:10px;justify-content:space-between;padding:7px 12px;cursor:pointer;border-bottom:1px solid var(--line)}
+.lb .o:last-child{border-bottom:0}
+.lb .o.on,.lb .o:hover{background:var(--drop)}
+.lb .o b{font-family:var(--font-mono);font-weight:500}
+.lb .o .m{color:var(--muted);font-size:12px}
+.lb .o.used .m{color:var(--warn)}
+.lb .e0{padding:10px 12px;color:var(--muted)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--zebra);border-radius:999px;padding:2px 4px 2px 10px;font:500 12px var(--font-mono)}
+.chip.w{border-color:var(--warn);background:var(--warn-bg);color:var(--warn)}
+.chip button{height:20px;width:20px;padding:0;border-radius:50%;border:0;background:transparent;color:inherit;font-size:14px;line-height:1}
+.chip button:hover{background:var(--line)}
+.srcs{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.sc{border:1px solid var(--line);border-radius:8px;padding:6px 8px 6px 12px;display:flex;gap:10px;align-items:center;font-size:13px}
+.sc.bad{border-color:var(--err);background:var(--err-bg)}
+.sc button{height:24px;padding:0 8px}
+.pool{display:flex;gap:18px;flex-wrap:wrap;margin-top:12px}
+.pool div{font-size:13px}.pool b{font-size:18px;font-weight:600;display:block}
+h2{font-size:16px;margin:20px 0 10px;font-weight:600}
+.addrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+@media (max-width:640px){.top,.po{grid-template-columns:1fr}}
+</style>
+<link rel="stylesheet" href="/theme.css">
+</head>
+<body>
+<header><a href="/">← Início</a><h1>Converter ficheiros do fabricante (NNPallet)</h1></header>
+<main>
+  <div class="panel">
+    <div class="top">
+      <div><label for="sup">Fornecedor</label><input type="text" id="sup" value="BNA-SEDE" autocomplete="off" spellcheck="false"></div>
+      <div><label>Data (hoje)</label><div class="fname" id="today"></div></div>
+    </div>
+    <label id="drop" for="file">
+      <b>1. Arrasta aqui os ficheiros do fabricante</b>
+      ou clica para escolher (.xlsx) — podes juntar vários
+      <input type="file" id="file" accept=".xlsx,.xlsm,.xls" multiple>
+    </label>
+    <div class="srcs" id="srcs"></div>
+    <div class="pool" id="pool" hidden></div>
+  </div>
+  <h2 id="h2" hidden>2. Ficheiros a criar (um por PO)</h2>
+  <div class="addrow" id="addrow" hidden><button id="add">+ Novo ficheiro (PO)</button><button class="sec" id="dlAll" hidden>Descarregar todos</button><span class="hint">Escolhes tu quais paletes entram em cada PO. O nome fica <span class="fname">NNPallet_&lt;fornecedor&gt;_&lt;data&gt;_&lt;PO&gt;.xlsx</span>. Nada é enviado para a base de dados.</span></div>
+  <div id="list"></div>
+</main>
+<script src="/vendor/xlsx.core.min.js"></script>
+<script src="/nnpallet.js"></script>
+<script>
+(function(){
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const nfmt = n => Number(n).toLocaleString('pt-PT');
+  const sources = [];            // { id, name, size, result, error }
+  let pool = new Map();          // key -> { key, num, prefix, rows, src }
+  const outs = [];               // { id, po, sel:[key], msg, q, hi }
+  let seq = 0;
+
+  try { const s = localStorage.getItem('nnpallet.supplier'); if (s) $('sup').value = s; } catch (e) {}
+  const now = new Date();
+  $('today').textContent = ('0' + now.getDate()).slice(-2) + '-' + ('0' + (now.getMonth() + 1)).slice(-2) + '-' + now.getFullYear() + '  (' + NNPallet.ymd(now) + ')';
+  const nameFor = o => NNPallet.buildName($('sup').value, o.po, new Date());
+  const byNum = (a, b) => (a.num - b.num) || String(a.key).localeCompare(String(b.key));
+  const lbl = p => String(p.num);
+  const sum = rows => rows.reduce((t, r) => t + (Number(r[4]) || 0), 0);
+
+  // ---------- pool de paletes ----------
+  function rebuildPool(){
+    pool = new Map();
+    sources.forEach(s => {
+      s.dups = [];
+      if (s.error || !s.result || s.result.errors.length) return;
+      const g = new Map();
+      s.result.rows.forEach(r => { const k = r[0] + '|' + r[1]; if (!g.has(k)) g.set(k, { key: k, num: Number(r[1]), prefix: r[0], rows: [], src: s.name }); g.get(k).rows.push(r); });
+      g.forEach((p, k) => { if (pool.has(k)) s.dups.push(lbl(p)); else pool.set(k, p); });
+    });
+    outs.forEach(o => { o.sel = o.sel.filter(k => pool.has(k)); });
+  }
+  const usedElsewhere = (o, k) => outs.filter(x => x !== o && x.sel.includes(k));
+
+  function renderSources(){
+    $('srcs').innerHTML = sources.map(s => {
+      const bad = s.error || (s.result && s.result.errors.length);
+      const txt = s.error ? esc(s.error) : bad ? esc(s.result.errors[0]) + (s.result.errors.length > 1 ? ' (+' + (s.result.errors.length - 1) + ')' : '') :
+        nfmt(s.result.stats.pallets) + ' paletes · ' + nfmt(s.result.stats.boxes) + ' caixas' + (s.dups && s.dups.length ? ' · <span style="color:var(--warn)">ignoradas repetidas: ' + esc(s.dups.slice(0, 6).join(', ')) + '</span>' : '');
+      return '<div class="sc' + (bad ? ' bad' : '') + '"><span><b>' + esc(s.name) + '</b> <span class="hint">' + txt + '</span></span><button class="sec" data-src="' + s.id + '">Remover</button></div>';
+    }).join('');
+    const ps = Array.from(pool.values());
+    $('pool').hidden = !ps.length;
+    if (ps.length) {
+      ps.sort(byNum);
+      const used = new Set(); outs.forEach(o => o.sel.forEach(k => used.add(k)));
+      $('pool').innerHTML = '<div><b>' + nfmt(ps.length) + '</b>paletes disponíveis</div><div><b>' + nfmt(ps.reduce((t, p) => t + p.rows.length, 0)) + '</b>caixas</div><div><b>' + nfmt(sum([].concat.apply([], ps.map(p => p.rows)))) + '</b>quantidade total</div><div><b>' + nfmt(ps.length - used.size) + '</b>por atribuir</div><div><b>' + esc(ps[0].num) + (ps.length > 1 ? '–' + esc(ps[ps.length - 1].num) : '') + '</b>intervalo</div>';
+    }
+    const any = pool.size > 0;
+    $('h2').hidden = $('addrow').hidden = !any;
+  }
+
+  // ---------- cartão de saída ----------
+  function problems(o){
+    const p = [];
+    const n = nameFor(o); n.problems.forEach(x => p.push(x));
+    if (!o.sel.length) p.push('Escolhe pelo menos uma palete.');
+    if (n.ok && outs.some(x => x !== o && NNPallet.buildName($('sup').value, x.po, new Date()).name === n.name)) p.push('Já há outro ficheiro com a mesma PO — o nome ficaria repetido.');
+    return p;
+  }
+  function selPallets(o){ return o.sel.map(k => pool.get(k)).filter(Boolean).sort(byNum); }
+
+  function cardHtml(o){
+    const ps = selPallets(o), rows = [].concat.apply([], ps.map(p => p.rows));
+    const dn = Array.from(new Set(rows.map(r => r[6]))).join(', ') || '—';
+    const kp = (l, v, sm) => '<div class="kpi"><div class="l">' + l + '</div><div class="v' + (sm ? ' s' : '') + '">' + v + '</div></div>';
+    const warn = [];
+    ps.forEach(p => { const u = usedElsewhere(o, p.key); if (u.length) warn.push('Palete ' + lbl(p) + ' também está em: ' + u.map(x => x.po ? 'PO ' + x.po : 'ficheiro sem PO').join(', ') + '.'); });
+    const prev = rows.slice(0, 6).concat(rows.length > 6 ? [rows[rows.length - 1]] : []);
+    return '<div class="card" data-id="' + o.id + '">' +
+      '<div class="ch"><span class="src">Ficheiro novo</span><button class="sec rm" data-act="rm">Remover</button></div>' +
+      '<div class="po"><div><label for="po' + o.id + '">PO</label><input type="text" id="po' + o.id + '" data-act="po" value="' + esc(o.po) + '" placeholder="Ex.: 6700000955" autocomplete="off" inputmode="numeric"></div>' +
+      '<div><label>Nome do ficheiro</label><div class="fname" data-role="name"></div></div></div>' +
+      '<label for="q' + o.id + '">Paletes (escreve para filtrar · Enter adiciona · aceita lista e intervalos: 245, 271, 300-310)</label>' +
+      '<div class="combo"><input type="text" id="q' + o.id + '" data-act="q" role="combobox" aria-expanded="false" aria-controls="lb' + o.id + '" placeholder="Número da palete…" autocomplete="off" spellcheck="false" value="' + esc(o.q || '') + '"><div class="lb" id="lb' + o.id + '" role="listbox" hidden></div></div>' +
+      (o.msg ? '<p class="hint" style="color:var(--warn);margin:6px 0 0">' + esc(o.msg) + '</p>' : '') +
+      '<div class="chips">' + (ps.length ? ps.map(p => '<span class="chip' + (usedElsewhere(o, p.key).length ? ' w' : '') + '" title="' + p.rows.length + ' caixas">' + esc(lbl(p)) + '<button data-act="del" data-k="' + esc(p.key) + '" aria-label="Remover palete ' + esc(lbl(p)) + '">×</button></span>').join('') + '<button class="sec" style="height:26px;padding:0 10px" data-act="clr">Limpar</button>' : '<span class="hint">Nenhuma palete escolhida.</span>') + '</div>' +
+      '<div class="kpis">' + kp('Paletes', nfmt(ps.length)) + kp('Caixas', nfmt(rows.length)) + kp('Quantidade total', nfmt(sum(rows))) + kp('Denominação', esc(dn), true) + '</div>' +
+      '<ul class="chk">' + warn.slice(0, 4).map(x => '<li class="w">! ' + esc(x) + '</li>').join('') + (warn.length > 4 ? '<li class="w">! … e mais ' + (warn.length - 4) + '.</li>' : '') + '</ul>' +
+      (rows.length ? '<details><summary>Pré-visualização (' + NNPallet.HEADERS.length + ' colunas)</summary><div class="scroll"><table><thead><tr>' + NNPallet.HEADERS.map(h => '<th>' + esc(h) + '</th>').join('') + '</tr></thead><tbody>' + prev.map(r => '<tr>' + r.map(v => '<td>' + esc(v) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div></details>' : '') +
+      '<div class="act"><button data-act="dl" data-role="dl">Descarregar ficheiro</button><span class="hint" data-role="why"></span></div></div>';
+  }
+  function renderCard(o, keepFocus){
+    const old = document.querySelector('.card[data-id="' + o.id + '"]');
+    const tmp = document.createElement('div'); tmp.innerHTML = cardHtml(o);
+    const nu = tmp.firstChild;
+    if (old) old.replaceWith(nu); else $('list').appendChild(nu);
+    refreshState();
+    if (keepFocus) { const q = nu.querySelector('[data-act=q]'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
+  }
+  function renderAll(){ rebuildPool(); renderSources(); $('list').innerHTML = outs.map(cardHtml).join(''); refreshState(); }
+
+  function refreshState(){
+    document.querySelectorAll('#list .card').forEach(card => {
+      const o = outs.find(x => String(x.id) === card.dataset.id); if (!o) return;
+      const p = problems(o);
+      card.querySelector('[data-role=name]').textContent = nameFor(o).name;
+      card.querySelector('[data-role=dl]').disabled = p.length > 0;
+      card.querySelector('[data-role=why]').textContent = p.length ? p[0] : '';
+    });
+    const ready = outs.filter(o => !problems(o).length);
+    $('dlAll').hidden = outs.length < 2;
+    $('dlAll').disabled = !ready.length;
+    $('dlAll').textContent = ready.length ? 'Descarregar todos (' + ready.length + ')' : 'Descarregar todos';
+    renderSourcesPoolOnly();
+  }
+  function renderSourcesPoolOnly(){ // actualiza só o "por atribuir"
+    const ps = Array.from(pool.values()); if (!ps.length) return;
+    const used = new Set(); outs.forEach(o => o.sel.forEach(k => used.add(k)));
+    const el = $('pool').children[3]; if (el) el.firstChild.textContent = nfmt(ps.length - used.size);
+  }
+
+  // ---------- listbox com autopreenchimento ----------
+  function options(o){
+    const q = (o.q || '').trim();
+    return Array.from(pool.values()).filter(p => !o.sel.includes(p.key) && (!q || lbl(p).indexOf(q) !== -1))
+      .sort((a, b) => { const qa = q && lbl(a).startsWith(q) ? 0 : 1, qb = q && lbl(b).startsWith(q) ? 0 : 1; return qa - qb || byNum(a, b); });
+  }
+  function drawList(card, o){
+    const lb = card.querySelector('.lb'), q = card.querySelector('[data-act=q]');
+    const opts = options(o); o.hi = Math.max(0, Math.min(o.hi || 0, opts.length - 1));
+    lb.innerHTML = opts.length ? opts.slice(0, 300).map((p, i) => {
+      const u = usedElsewhere(o, p.key);
+      return '<div class="o' + (i === o.hi ? ' on' : '') + (u.length ? ' used' : '') + '" role="option" data-k="' + esc(p.key) + '"><b>' + esc(lbl(p)) + '</b><span class="m">' + p.rows.length + ' caixas · ' + nfmt(sum(p.rows)) + (u.length ? ' · já em ' + esc(u.map(x => x.po || 's/ PO').join(', ')) : '') + '</span></div>';
+    }).join('') + (opts.length > 300 ? '<div class="e0">… escreve mais dígitos para filtrar (' + (opts.length - 300) + ' ocultas)</div>' : '') : '<div class="e0">Sem paletes' + (o.q ? ' para “' + esc(o.q) + '”' : ' disponíveis') + '</div>';
+    lb.hidden = false; q.setAttribute('aria-expanded', 'true');
+    const on = lb.querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest' });
+  }
+  function closeList(card){ const lb = card.querySelector('.lb'); if (lb) { lb.hidden = true; card.querySelector('[data-act=q]').setAttribute('aria-expanded', 'false'); } }
+  function addKeys(o, keys){ keys.forEach(k => { if (pool.has(k) && !o.sel.includes(k)) o.sel.push(k); }); }
+
+  // "245, 271 300-310"  ->  chaves; devolve {keys, miss}
+  function parseBulk(text){
+    const byN = new Map(); pool.forEach(p => { if (!byN.has(p.num)) byN.set(p.num, []); byN.get(p.num).push(p.key); });
+    const keys = [], miss = [];
+    text.split(/[\s,;]+/).filter(Boolean).forEach(t => {
+      const m = t.match(/^(\d+)\s*[-–]\s*(\d+)$/);
+      if (m) { let a = +m[1], b = +m[2]; if (a > b) { const x = a; a = b; b = x; } let hit = 0; for (let n = a; n <= b; n++) if (byN.has(n)) { byN.get(n).forEach(k => keys.push(k)); hit++; } if (!hit) miss.push(t); }
+      else if (/^\d+$/.test(t) && byN.has(+t)) byN.get(+t).forEach(k => keys.push(k));
+      else miss.push(t);
+    });
+    return { keys, miss };
+  }
+  function commit(o, text, hiKey){
+    const t = (text || '').trim(); o.msg = '';
+    if (/[\s,;–-]/.test(t)) {
+      const r = parseBulk(t); addKeys(o, r.keys);
+      if (r.miss.length) o.msg = 'Não encontradas: ' + r.miss.slice(0, 8).join(', ') + (r.miss.length > 8 ? '…' : '');
+    } else if (hiKey) addKeys(o, [hiKey]);
+    else if (t) { const r = parseBulk(t); addKeys(o, r.keys); if (r.miss.length) o.msg = 'Palete não encontrada: ' + t; }
+    o.q = ''; o.hi = 0; renderCard(o, true);
+    const card = document.querySelector('.card[data-id="' + o.id + '"]'); if (card) drawList(card, o);
+  }
+
+  function download(o){
+    const rows = [].concat.apply([], selPallets(o).map(p => p.rows));
+    const buf = NNPallet.toBuffer(XLSX, rows);
+    const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nameFor(o).name;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+
+  async function addFiles(list){
+    for (const file of Array.from(list)) {
+      const s = { id: ++seq, name: file.name, size: file.size, result: null, error: null };
+      sources.push(s);
+      try { s.result = NNPallet.convert(XLSX, new Uint8Array(await file.arrayBuffer())); }
+      catch (e) { s.error = e.message || String(e); }
+    }
+    renderAll();
+    if (!outs.length && pool.size) newOut();
+  }
+  function newOut(){
+    const o = { id: ++seq, po: '', sel: [], msg: '', q: '', hi: 0 }; outs.push(o); renderCard(o);
+    const el = document.getElementById('po' + o.id); if (el) { el.focus(); el.scrollIntoView({ block: 'center' }); }
+  }
+  const outOf = el => { const c = el.closest('.card'); return c && outs.find(x => String(x.id) === c.dataset.id); };
+
+  $('file').addEventListener('change', e => { addFiles(e.target.files); e.target.value = ''; });
+  ['dragenter', 'dragover'].forEach(ev => $('drop').addEventListener(ev, e => { e.preventDefault(); $('drop').classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(ev => $('drop').addEventListener(ev, e => { e.preventDefault(); $('drop').classList.remove('over'); }));
+  $('drop').addEventListener('drop', e => { if (e.dataTransfer && e.dataTransfer.files.length) addFiles(e.dataTransfer.files); });
+  $('sup').addEventListener('input', () => { try { localStorage.setItem('nnpallet.supplier', $('sup').value); } catch (e) {} refreshState(); });
+  $('add').addEventListener('click', newOut);
+  $('srcs').addEventListener('click', e => { const b = e.target.closest('button[data-src]'); if (!b) return; const i = sources.findIndex(s => String(s.id) === b.dataset.src); sources.splice(i, 1); renderAll(); });
+
+  $('list').addEventListener('input', e => {
+    const o = outOf(e.target); if (!o) return;
+    if (e.target.dataset.act === 'po') { o.po = e.target.value; refreshState(); }
+    else if (e.target.dataset.act === 'q') { o.q = e.target.value; o.hi = 0; drawList(e.target.closest('.card'), o); }
+  });
+  $('list').addEventListener('focusin', e => { if (e.target.dataset.act === 'q') { const o = outOf(e.target); drawList(e.target.closest('.card'), o); } });
+  $('list').addEventListener('keydown', e => {
+    if (e.target.dataset.act !== 'q') return;
+    const o = outOf(e.target), card = e.target.closest('.card'), opts = options(o);
+    if (e.key === 'ArrowDown') { e.preventDefault(); o.hi = Math.min((o.hi || 0) + 1, opts.length - 1); drawList(card, o); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); o.hi = Math.max((o.hi || 0) - 1, 0); drawList(card, o); }
+    else if (e.key === 'Enter') { e.preventDefault(); commit(o, e.target.value, opts[o.hi || 0] && opts[o.hi || 0].key); }
+    else if (e.key === 'Escape') closeList(card);
+    else if (e.key === 'Backspace' && !e.target.value && o.sel.length) { o.sel.pop(); renderCard(o, true); drawList(document.querySelector('.card[data-id="' + o.id + '"]'), o); }
+  });
+  // mousedown evita perder o foco antes do clique na opção
+  $('list').addEventListener('mousedown', e => {
+    const opt = e.target.closest('.o[data-k]'); if (!opt) return; e.preventDefault();
+    const o = outOf(opt); o.msg = ''; addKeys(o, [opt.dataset.k]); o.q = ''; o.hi = 0; renderCard(o, true);
+    drawList(document.querySelector('.card[data-id="' + o.id + '"]'), o);
+  });
+  document.addEventListener('mousedown', e => { if (!e.target.closest('.combo')) document.querySelectorAll('.card').forEach(closeList); });
+  $('list').addEventListener('click', e => {
+    const b = e.target.closest('button[data-act]'); if (!b) return;
+    const o = outOf(b), i = outs.indexOf(o);
+    if (b.dataset.act === 'rm') { outs.splice(i, 1); b.closest('.card').remove(); refreshAllCards(); }
+    else if (b.dataset.act === 'del') { o.sel = o.sel.filter(k => k !== b.dataset.k); renderCard(o); refreshAllCards(o); }
+    else if (b.dataset.act === 'clr') { o.sel = []; renderCard(o); refreshAllCards(o); }
+    else if (b.dataset.act === 'dl' && !problems(o).length) download(o);
+  });
+  function refreshAllCards(except){ outs.forEach(x => { if (x !== except && document.querySelector('.card[data-id="' + x.id + '"]') && !document.querySelector('.card[data-id="' + x.id + '"] [data-act=q]:focus')) renderCard(x); }); refreshState(); }
+  $('dlAll').addEventListener('click', () => { outs.filter(o => !problems(o).length).forEach((o, k) => setTimeout(() => download(o), k * 400)); });
+  renderAll();
+})();
+</script>
+</body>
+</html>

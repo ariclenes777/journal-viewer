@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dashboard</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 var(--font-sans);padding:0 0 40px}
+header{display:flex;flex-wrap:wrap;gap:12px 16px;align-items:end;padding:16px 20px;background:var(--surface);border-bottom:1px solid var(--line)}
+header a{color:var(--accent);text-decoration:none;align-self:center}
+h1{margin:0 8px 0 0;font-size:20px;font-weight:600;align-self:center}
+.field{display:flex;flex-direction:column;gap:4px}.field label{font-size:12px;color:var(--muted)}
+input{height:36px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
+button{height:36px;padding:0 16px;border:1px solid var(--accent);border-radius:6px;background:var(--accent);color:var(--accent-ink);font:inherit;font-weight:500;cursor:pointer}
+button:disabled{opacity:.5}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+main{max-width:1100px;margin:0 auto;padding:16px 20px}
+#msg .err{background:var(--err-bg);color:var(--err);padding:10px 14px;border-radius:8px;margin-bottom:12px}
+h2{font-size:13px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin:22px 0 10px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.card .l{font-size:12px;color:var(--muted)}.card .v{font-size:28px;font-weight:600;letter-spacing:-.02em}
+.card.pin{border-left:4px solid var(--accent)}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+table{width:100%;border-collapse:collapse}
+th,td{padding:7px 8px;text-align:left;border-bottom:1px solid var(--line)}
+th{font-size:12px;color:var(--muted);font-weight:500}
+td.n{text-align:right;font-family:var(--font-mono)}
+tbody tr{cursor:pointer}tbody tr:hover{background:var(--soft)}
+tbody tr.sel{background:var(--soft);font-weight:600}
+.bar{height:8px;border-radius:4px;background:var(--accent);min-width:2px}
+.scroll{overflow:auto}
+.hint{color:var(--muted);font-size:12px;margin:6px 0 0}
+svg text{fill:var(--muted);font-size:10px}
+</style>
+<link rel="stylesheet" href="/theme.css">
+<script src="/progress.js"></script>
+</head>
+<body>
+<header>
+  <a href="/">← Início</a>
+  <h1>Dashboard · Stock movements</h1>
+  <div class="field"><label for="start">Business date de início</label><input type="date" id="start"></div>
+  <div class="field"><label for="end">Business date de fim</label><input type="date" id="end"></div>
+  <button id="go">Atualizar</button>
+</header>
+<main>
+  <p class="hint" style="margin:0 0 12px">Fonte: mensagens 007.StockMovementNotification. Cada movimento conta uma vez, mesmo que a mensagem tenha sido reenviada. Rota = tipo de armazenamento de origem → destino.</p>
+  <div id="msg" role="status" aria-live="polite"></div>
+  <div class="cards" id="kpis"></div>
+  <h2>Fluxos principais</h2>
+  <div class="cards" id="pins"></div>
+  <h2 id="trendTitle">Movimentos por dia</h2>
+  <div class="panel"><div class="scroll" id="trend"></div><p class="hint">Clica numa rota da tabela para ver só essa rota no gráfico. Clica de novo para voltar ao total.</p></div>
+  <h2>Todas as rotas</h2>
+  <div class="panel scroll"><table><thead><tr><th>Origem</th><th>Destino</th><th title="storageLocation origem → destino">Locais</th><th style="text-align:right">Movimentos</th><th style="text-align:right" title="Soma dos contentores distintos de cada dia">Contentores</th><th style="width:30%"></th></tr></thead><tbody id="routes"></tbody></table></div>
+</main>
+<script>
+(function(){
+  // Fluxos em destaque: [origem, destino]. Edita aqui para acrescentar ou mudar.
+  const PINNED = [['CNR','REC'], ['REC','COR']];   // storageType origem -> destino
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const fmtN = n => n.toLocaleString('pt-PT');
+  const ymd = d => new Date(d.getTime() - d.getTimezoneOffset()*60000).toISOString().slice(0,10);
+  const dm = s => s.slice(8,10) + '-' + s.slice(5,7);
+  let rows = [], sel = null;
+
+  const t = new Date(), w = new Date(); w.setDate(w.getDate() - 6);
+  $('start').value = ymd(w); $('end').value = ymd(t);
+
+  async function load(){
+    const start = $('start').value, end = $('end').value;
+    if (!start || !end || end < start) { $('msg').innerHTML = '<div class="err">Escolhe um período válido.</div>'; return; }
+    $('go').disabled = true; $('msg').textContent = 'A carregar…';
+    try {
+      const r = await Progress.fetch('/api/dashboard?start=' + start + '&end=' + end);
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'Erro desconhecido');
+      rows = d.rows.map(x => ({ day: String(x.BusinessDate).slice(0,10), o: x.Origem, d: x.Destino, ol: x.OrigemLocal, dl: x.DestinoLocal, m: x.Movimentos, c: x.Contentores }));
+      sel = null; $('msg').textContent = ''; render();
+    } catch (e) { $('msg').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
+    finally { $('go').disabled = false; }
+  }
+
+  function routeKey(o, d){ return o + '\u2192' + d; }
+
+  function render(){
+    const byRoute = {};
+    rows.forEach(x => { const k = routeKey(x.o, x.d); const a = byRoute[k] || (byRoute[k] = { o:x.o, d:x.d, m:0, c:0, l:new Set() }); a.m += x.m; a.c += x.c; a.l.add((x.ol || '?') + '→' + (x.dl || '?')); });
+    const routes = Object.values(byRoute).sort((a,b) => b.m - a.m);
+    const total = routes.reduce((s,r) => s + r.m, 0);
+    const days = {}; rows.forEach(x => days[x.day] = (days[x.day]||0) + x.m);
+    const nDays = Object.keys(days).length;
+    const top = Object.entries(days).sort((a,b) => b[1]-a[1])[0];
+
+    $('kpis').innerHTML = [
+      ['Movimentos', fmtN(total)], ['Rotas distintas', fmtN(routes.length)],
+      ['Média por dia', nDays ? fmtN(Math.round(total / nDays)) : '0'],
+      ['Dia mais movimentado', top ? top[0].split('-').reverse().join('-') + ' (' + fmtN(top[1]) + ')' : '—']
+    ].map(k => '<div class="card"><div class="l">' + k[0] + '</div><div class="v" style="' + (k[1].length > 12 ? 'font-size:18px;padding-top:8px' : '') + '">' + esc(k[1]) + '</div></div>').join('');
+
+    $('pins').innerHTML = PINNED.map(p => {
+      const a = routes.find(r => r.o.toUpperCase() === p[0].toUpperCase() && r.d.toUpperCase() === p[1].toUpperCase());
+      return '<div class="card pin"><div class="l">' + esc(p[0]) + ' → ' + esc(p[1]) + '</div><div class="v">' + fmtN(a ? a.m : 0) + '</div></div>';
+    }).join('');
+
+    const max = routes.length ? routes[0].m : 1;
+    $('routes').innerHTML = routes.map(r => '<tr data-k="' + esc(routeKey(r.o, r.d)) + '" class="' + (sel === routeKey(r.o, r.d) ? 'sel' : '') + '"><td>' + esc(r.o) + '</td><td>' + esc(r.d) + '</td><td>' + esc(Array.from(r.l).slice(0, 4).join(', ')) + (r.l.size > 4 ? '…' : '') + '</td><td class="n">' + fmtN(r.m) + '</td><td class="n">' + fmtN(r.c) + '</td><td><div class="bar" style="width:' + Math.max(1, r.m / max * 100) + '%"></div></td></tr>').join('')
+      || '<tr><td colspan="6" style="color:var(--muted)">Sem movimentos neste período.</td></tr>';
+
+    trend();
+  }
+
+  function trend(){
+    const start = $('start').value, end = $('end').value, list = [];
+    for (let d = new Date(start + 'T00:00:00'); ymd(d) <= end && list.length < 400; d.setDate(d.getDate() + 1)) list.push(ymd(d));
+    const val = {}; rows.forEach(x => { if (!sel || routeKey(x.o, x.d) === sel) val[x.day] = (val[x.day]||0) + x.m; });
+    $('trendTitle').textContent = 'Movimentos por dia' + (sel ? ' · ' + sel.replace('\u2192', ' → ') : '');
+    const max = Math.max(1, ...list.map(d => val[d] || 0)), W = Math.max(600, list.length * 34), H = 170, pad = 22;
+    const bw = (W - 20) / list.length;
+    let s = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" role="img" aria-label="Movimentos por dia">';
+    list.forEach((d, i) => {
+      const v = val[d] || 0, h = (H - pad - 16) * v / max, x = 10 + i * bw;
+      s += '<g><title>' + dm(d) + ': ' + v + '</title><rect x="' + (x + 3) + '" y="' + (H - pad - h) + '" width="' + Math.max(2, bw - 6) + '" height="' + h + '" rx="2" fill="var(--accent)"/>' +
+        (v ? '<text x="' + (x + bw/2) + '" y="' + (H - pad - h - 4) + '" text-anchor="middle">' + v + '</text>' : '') +
+        '<text x="' + (x + bw/2) + '" y="' + (H - 6) + '" text-anchor="middle">' + dm(d) + '</text></g>';
+    });
+    $('trend').innerHTML = s + '</svg>';
+  }
+
+  $('routes').addEventListener('click', e => {
+    const tr = e.target.closest('tr[data-k]'); if (!tr) return;
+    sel = sel === tr.dataset.k ? null : tr.dataset.k; render();
+  });
+  $('go').onclick = load;
+  load();
+})();
+</script>
+</body>
+</html>

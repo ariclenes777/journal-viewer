@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Consultar barcode</title>
+<script src="/progress.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 var(--font-sans);padding:0 0 40px}
+header{display:flex;flex-wrap:wrap;gap:12px 16px;align-items:center;padding:16px 20px;background:var(--surface);border-bottom:1px solid var(--line)}
+header a{color:var(--accent);text-decoration:none}
+h1{margin:0;font-size:20px;font-weight:600}
+main{max-width:1000px;margin:0 auto;padding:16px 20px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+label{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}
+textarea{width:100%;min-height:84px;padding:10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:13px var(--font-mono);resize:vertical}
+.row{display:flex;gap:12px;align-items:center;margin-top:10px;flex-wrap:wrap}
+button{height:36px;padding:0 18px;border:1px solid var(--accent);border-radius:6px;background:var(--accent);color:var(--accent-ink);font:inherit;font-weight:500;cursor:pointer}
+button.sec{background:var(--surface);color:var(--ink);border-color:var(--line)}
+button:disabled{opacity:.5}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.hint{color:var(--muted);font-size:12px}
+.err{background:var(--err-bg);color:var(--err);padding:10px 14px;border-radius:8px;margin-bottom:12px}
+.res{display:flex;gap:14px;align-items:flex-start;padding:14px 0;border-bottom:1px solid var(--line)}
+.res:last-child{border-bottom:0}
+.res>div{min-width:0;flex:1}
+.pill{flex:none;min-width:130px;text-align:center;padding:4px 10px;border-radius:99px;font-weight:600;font-size:13px}
+.pill.used{background:var(--err-bg);color:var(--err)}
+.pill.free{background:var(--ok-bg);color:var(--ok)}
+.pill.inv{background:var(--warn-bg);color:var(--warn)}
+.code{font:14px var(--font-mono);font-weight:500}
+.why{color:var(--muted);margin-top:2px}
+.facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px 18px;margin-top:12px}
+.f .k{font-size:11px;color:var(--muted)}
+.f .v{font:13px var(--font-mono);word-break:break-word;white-space:pre-line}
+.f.key .v{font-weight:600;font-size:14px}
+.tabs{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap}
+.tab{background:var(--surface);color:var(--ink);border-color:var(--line)}
+.tab.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+input[type=search]{width:100%;height:36px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
+.lf{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;align-items:end}
+button{white-space:nowrap}
+.ltool{position:relative;display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+.fbtn{display:inline-flex;align-items:center;gap:6px;padding:0 12px;background:var(--surface);color:var(--ink);border-color:var(--line)}
+#lfbadge{min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--accent);color:var(--accent-ink);font-size:11px;font-weight:600;display:inline-grid;place-items:center}
+#lfbadge[hidden]{display:none}
+#lfpanel{position:absolute;top:calc(100% + 6px);left:0;right:0;z-index:20;padding:16px;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px rgba(10,30,40,.18)}
+#lfpanel[hidden]{display:none}
+.lfoot{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:12px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:16px}
+.kpi{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 16px}
+.kpi .kl{font-size:12px;color:var(--muted)}
+.kpi .kn{font-size:26px;font-weight:600;letter-spacing:-.02em}
+.kpi .kn small{font-size:13px;font-weight:400;color:var(--muted)}
+h3{margin:0 0 8px;font-size:13px;font-weight:600;color:var(--muted)}
+.drow{display:grid;grid-template-columns:96px 1fr 72px;gap:10px;align-items:center;width:100%;height:auto;padding:4px 6px;background:transparent;color:var(--ink);border:0;border-radius:6px;text-align:left;font:inherit;font-weight:400}
+.drow:hover{background:var(--zebra)}
+.drow .db{height:8px;background:var(--line);border-radius:4px;overflow:hidden}
+.drow .db i{display:block;height:100%;background:var(--accent)}
+.drow .dn{text-align:right;font:12px var(--font-mono)}
+.drow .dl{font:600 13px var(--font-mono)}
+details.grp{background:var(--surface);border:1px solid var(--line);border-radius:10px;margin-bottom:8px}
+details.grp summary{display:flex;gap:14px;align-items:center;padding:10px 14px;cursor:pointer;flex-wrap:wrap}
+.gi{font:600 14px var(--font-mono)}
+.gc{color:var(--muted);font-size:12px;min-width:84px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{background:var(--zebra);border:1px solid var(--line);border-radius:99px;padding:1px 9px;font-size:12px}
+.gb{padding:0 14px 14px}
+.dh{margin:12px 0 6px;font-size:13px;color:var(--muted)}
+.bcs{display:flex;flex-wrap:wrap;gap:6px}
+.bc{height:auto;padding:3px 8px;font:12px var(--font-mono);background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;font-weight:400}
+.bc:hover{border-color:var(--accent)}
+.bc.inv{opacity:.55;text-decoration:line-through}
+</style>
+<link rel="stylesheet" href="/theme.css">
+</head>
+<body>
+<header><a href="/">← Início</a><h1>Consultar barcode</h1></header>
+<main>
+  <div class="tabs" role="tablist">
+    <button class="tab on" id="tabCheck" role="tab">Bancos comerciais</button>
+    <button class="tab" id="tabList" role="tab">Fabricantes (21)</button>
+  </div>
+  <section id="viewCheck">
+  <div class="panel">
+    <label for="codes">Barcodes (um por linha, ou separados por vírgula)</label>
+    <textarea id="codes" placeholder="0045000000000175" spellcheck="false" autocomplete="off"></textarea>
+    <div class="row">
+      <button id="go">Verificar</button>
+      <button class="sec" id="clr">Limpar</button>
+      <span class="hint">Até 100 barcodes.</span>
+    </div>
+  </div>
+  <div id="msg" role="status" aria-live="polite"></div>
+  <div id="out"></div>
+  </section>
+
+  <section id="viewList" hidden>
+    <div class="ltool">
+      <button type="button" id="lfbtn" class="fbtn" aria-expanded="false" aria-controls="lfpanel" aria-label="Filtros" title="Filtros"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18l-7 8v6l-4 2v-8z"/></svg><span id="lfbadge" hidden>0</span></button>
+      <button class="sec" id="lrel">Atualizar lista</button>
+      <span class="hint" id="lfsum"></span>
+      <div id="lfpanel" hidden>
+        <div class="lf">
+          <div><label for="lq">Barcode</label><input type="search" id="lq" placeholder="Contém…" autocomplete="off"></div>
+          <div><label for="ld">Denominação</label><input type="search" id="ld" list="dlist" placeholder="Ex.: 500" autocomplete="off"><datalist id="dlist"></datalist></div>
+          <div><label for="li">Nº inicial (INITIALCONTAINERNMB)</label><input type="search" id="li" list="ilist" placeholder="Contém…" autocomplete="off"><datalist id="ilist"></datalist></div>
+        </div>
+        <div class="lfoot"><button class="sec" id="lclr">Limpar filtros</button><span class="hint">Denominação = DECLAREDAMOUNT ÷ 10 000. Clica num barcode para o verificar, ou numa denominação para filtrar.</span></div>
+      </div>
+    </div>
+    <div id="lmsg" role="status" aria-live="polite"></div>
+    <div class="kpis" id="lkpi"></div>
+    <div class="panel" id="lden" hidden></div>
+    <div id="lgroups"></div>
+  </section>
+</main>
+<script>
+(function(){
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const key = s => String(s == null ? '' : s).trim().toLowerCase();
+  // le um campo pelo nome (sem distinguir maiusculas) ou por expressao regular
+  const pick = (row, name) => { if (!row) return undefined; const k = Object.keys(row).find(k => k.toUpperCase() === name.toUpperCase()); return k === undefined ? undefined : row[k]; };
+  const pickRe = (row, re) => { if (!row) return undefined; const k = Object.keys(row).find(k => re.test(k)); return k === undefined ? undefined : row[k]; };
+  const rowsFor = (set, col, code) => (set && set.rows ? set.rows : []).filter(r => key(pick(r, col)) === key(code));
+  const newest = (rows, idCol) => rows.slice().sort((a, b) => Number(pick(b, idCol) || 0) - Number(pick(a, idCol) || 0))[0];
+
+  function fmt(v){
+    if (v === null || v === undefined) return '—';
+    if (typeof v === 'string') {
+      const m = v.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})/);
+      if (m) return m[3] + '-' + m[2] + '-' + m[1] + ' ' + m[4] + ':' + m[5] + ':' + m[6];
+    }
+    return String(v);
+  }
+  function fmtDate(v){ const s = String(v == null ? '' : v); return /^\d{8}$/.test(s) ? s.slice(6, 8) + '-' + s.slice(4, 6) + '-' + s.slice(0, 4) : fmt(v); }
+  const has = v => v !== null && v !== undefined && v !== '';
+
+  function verdict(code, d){
+    const cs = rowsFor(d.containers, 'CONTAINERNUMBER', code);
+    const us = rowsFor(d.units, 'CONTAINERNUMBER', code);
+    const refs = a => Array.from(new Set(a.map(r => pick(r, 'DEPOSITREFERENCE')).filter(Boolean))).join(', ');
+    if (cs.length) {
+      const live = cs.filter(r => Number(pick(r, 'CONTAINERSTATUS')) !== -1);
+      if (!live.length) return { cls: 'inv', label: 'Usado (invalidado)', why: 'Todos os registos estão invalidados (CONTAINERSTATUS = -1).' };
+      return { cls: 'used', label: 'Já foi usado', why: cs.length > 1 ? 'Encontrado em ' + cs.length + ' registos.' : '' };
+    }
+    if (us.length) return { cls: 'used', label: 'Já foi usado', why: 'Existe como unidade dentro de uma caixa. Depósito: ' + (refs(us) || '—') + '.' };
+    return { cls: 'free', label: 'Não usado', why: '' };
+  }
+
+  // Denominacao(oes) a partir de TXNCATEGORYITEM: coluna DENOMIN* (de preferencia a que tem texto, ex. "200 AOA") e quantidade, se existir
+  function denoms(tx){
+    const lines = [];
+    tx.forEach(r => {
+      const cols = Object.keys(r).filter(k => /^DENOMIN/i.test(k) && has(r[k]));
+      const col = cols.find(k => isNaN(Number(r[k]))) || cols[0];
+      if (!col) return;
+      let t = String(r[col]);
+      const q = pick(r, 'QUANTITY') ?? pick(r, 'QTY');
+      if (has(q)) t += ' × ' + q;
+      lines.push(t);
+    });
+    const u = Array.from(new Set(lines));
+    return u.length > 8 ? u.slice(0, 8).join('\n') + '\n…' : u.join('\n');
+  }
+
+  function details(code, d){
+    const c = newest(rowsFor(d.containers, 'CONTAINERNUMBER', code), 'DEPOSITCONTAINERID');
+    const all = rowsFor(d.receiving, 'CONTAINERNUMBER', code);
+    const rc = newest(all, 'RECEIVINGID') || all[0];
+    const tx = rowsFor(d.txncat, 'CONTAINERBARCODE', code);
+    if (!c && !rc && !tx.length) return '';
+    const facts = [];
+    const add = (label, v, f, big) => { if (has(v)) facts.push('<div class="f' + (big ? ' key' : '') + '"><div class="k">' + esc(label) + '</div><div class="v">' + esc(f ? f(v) : v) + '</div></div>'); };
+    const dep = c ? pick(c, 'DEPOSITREFERENCE') : undefined;
+    if (c) {
+      add('Data de entrada', has(pick(c, 'CREATEDDATETIME')) ? pick(c, 'CREATEDDATETIME') : pick(c, 'DepositCreatedDateTime'), fmt, true);
+      add('Depósito', dep);
+    }
+    if (rc) {
+      add('Operador', pick(rc, 'OPERATORID'));
+      const rev = pickRe(rc, /REVERS/i);
+      if (has(rev) && String(rev).trim() !== String(dep == null ? '' : dep).trim()) add('Referência de reversão', rev);   // so se for diferente do deposito
+      add('Cliente', pick(rc, 'CUSTOMERID'));
+    }
+    add('Denominação', denoms(tx), null, true);
+    return '<div class="facts">' + facts.join('') + '</div>';
+  }
+
+  async function check(){
+    const list = Array.from(new Set($('codes').value.split(/[\s,;]+/).map(s => s.trim()).filter(Boolean)));
+    if (!list.length) { $('msg').innerHTML = '<div class="err">Indica pelo menos um barcode.</div>'; return; }
+    $('msg').textContent = ''; $('go').disabled = true;
+    try {
+      const r = await Progress.fetch('/api/barcode?codes=' + encodeURIComponent(list.join(',')));
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'Erro desconhecido');
+      const rows = d.codes.map(c => { const v = verdict(c, d); return '<div class="res"><span class="pill ' + v.cls + '">' + v.label + '</span><div><div class="code">' + esc(c) + '</div><div class="why">' + esc(v.why) + '</div>' + details(c, d) + '</div></div>'; }).join('');
+      $('out').innerHTML = '<div class="panel">' + rows + '</div>';
+    } catch (e) {
+      $('out').innerHTML = ''; $('msg').innerHTML = '<div class="err">' + esc(e.message) + '</div>';
+    } finally { $('go').disabled = false; }
+  }
+  // ===== Lista de barcodes (CONTAINERTYPE = 21) =====
+  const L = { rows: [], loaded: false, groups: [] };
+  const nat = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true });
+  const cmpDen = (a, b) => a === null ? 1 : b === null ? -1 : a - b;
+  const fmtDen = v => v === null ? 'sem valor' : v.toLocaleString('pt-PT', { maximumFractionDigits: 4 });
+  const nfmt = n => n.toLocaleString('pt-PT');
+  const kpi = (l, v) => '<div class="kpi"><div class="kl">' + l + '</div><div class="kn">' + v + '</div></div>';
+  const parseDen = t => { const s = String(t).replace(/[\s ]/g, '').replace(',', '.'); return /^\d+(\.\d+)?$/.test(s) ? Number(s) : null; };
+
+  function lfiltered(){
+    const q = $('lq').value.trim().toLowerCase();
+    const dRaw = $('ld').value.trim(), dNum = dRaw ? parseDen(dRaw) : null;
+    const i = $('li').value.trim().toLowerCase();
+    return L.rows.filter(r =>
+      (!q || r.code.toLowerCase().includes(q)) &&
+      (!i || r.init.toLowerCase().includes(i)) &&
+      (!dRaw || (dNum !== null ? (r.den !== null && Math.abs(r.den - dNum) < 1e-9) : fmtDen(r.den).toLowerCase().includes(dRaw.toLowerCase()))));
+  }
+  function lgroup(rows){
+    const m = new Map();
+    rows.forEach(r => {
+      let g = m.get(r.init);
+      if (!g) { g = { init: r.init, n: 0, dens: new Map(), items: [] }; m.set(r.init, g); }
+      g.n++; g.items.push(r); g.dens.set(r.den, (g.dens.get(r.den) || 0) + 1);
+    });
+    return Array.from(m.values()).sort((a, b) => nat(a.init, b.init));
+  }
+  const denList = g => Array.from(g.dens.entries()).sort((a, b) => cmpDen(a[0], b[0]));
+
+  function gbody(g){
+    const CAP = 1500; let html = '', shown = 0;
+    denList(g).forEach(([den, n]) => {
+      if (shown >= CAP) return;
+      const items = g.items.filter(r => r.den === den).sort((a, b) => nat(a.code, b.code));
+      html += '<div class="dh">Denominação <b>' + esc(fmtDen(den)) + '</b> · ' + nfmt(n) + (n === 1 ? ' barcode' : ' barcodes') + '</div><div class="bcs">';
+      for (const r of items) {
+        if (shown >= CAP) break; shown++;
+        const inv = Number(r.st) === -1;
+        html += '<button type="button" class="bc' + (inv ? ' inv' : '') + '" data-code="' + esc(r.code) + '" title="' + (inv ? 'Invalidado. ' : '') + 'Clica para verificar este barcode">' + esc(r.code) + '</button>';
+      }
+      html += '</div>';
+    });
+    if (g.n > shown) html += '<p class="hint">A mostrar os primeiros ' + nfmt(shown) + ' de ' + nfmt(g.n) + '. Usa os filtros para refinar.</p>';
+    return html;
+  }
+
+  function lrender(){
+    lbadge();
+    const rows = lfiltered(), gs = lgroup(rows); L.groups = gs;
+    const dens = new Map(); rows.forEach(r => dens.set(r.den, (dens.get(r.den) || 0) + 1));
+    const dKeys = Array.from(dens.keys()).sort(cmpDen);
+    $('lkpi').innerHTML = kpi('Barcodes', nfmt(rows.length) + (rows.length !== L.rows.length ? ' <small>de ' + nfmt(L.rows.length) + '</small>' : '')) +
+      kpi('Nºs iniciais', nfmt(gs.length)) + kpi('Denominações', nfmt(dKeys.length));
+    const max = Math.max(1, ...Array.from(dens.values()));
+    $('lden').hidden = !dKeys.length;
+    $('lden').innerHTML = dKeys.length ? '<h3>Barcodes por denominação</h3>' + dKeys.map(k =>
+      '<button type="button" class="drow" data-den="' + (k === null ? 'null' : k) + '"><span class="dl">' + esc(fmtDen(k)) + '</span><span class="db"><i style="width:' + Math.max(1, dens.get(k) / max * 100) + '%"></i></span><span class="dn">' + nfmt(dens.get(k)) + '</span></button>').join('') : '';
+    const SHOW = 300, open = gs.length <= 3;
+    $('lgroups').innerHTML = gs.length ? gs.slice(0, SHOW).map((g, i) => {
+      const dl = denList(g);
+      const chips = dl.slice(0, 8).map(([d, n]) => '<span class="chip">' + esc(fmtDen(d)) + ' <b>× ' + nfmt(n) + '</b></span>').join('') + (dl.length > 8 ? '<span class="chip">+' + (dl.length - 8) + '</span>' : '');
+      return '<details class="grp" data-i="' + i + '"' + (open ? ' open' : '') + '><summary><span class="gi">' + esc(g.init) + '</span><span class="gc">' + nfmt(g.n) + (g.n === 1 ? ' barcode' : ' barcodes') + '</span><span class="chips">' + chips + '</span></summary><div class="gb">' + (open ? gbody(g) : '') + '</div></details>';
+    }).join('') + (gs.length > SHOW ? '<p class="hint">A mostrar os primeiros ' + SHOW + ' de ' + nfmt(gs.length) + ' nºs iniciais. Usa os filtros para refinar.</p>' : '')
+      : '<div class="panel hint">' + (L.rows.length ? 'Nenhum barcode corresponde aos filtros.' : 'Não há barcodes do tipo 21.') + '</div>';
+  }
+
+  function lbadge(){
+    const f = [['Barcode', 'lq'], ['Denominação', 'ld'], ['Nº inicial', 'li']].map(([n, id]) => [n, $(id).value.trim()]).filter(x => x[1]);
+    $('lfbadge').textContent = String(f.length); $('lfbadge').hidden = !f.length;
+    $('lfsum').textContent = f.length ? 'Filtros: ' + f.map(x => x[0] + ' “' + x[1] + '”').join(' · ') : '';
+  }
+  function lopen(o){ $('lfpanel').hidden = !o; $('lfbtn').setAttribute('aria-expanded', String(o)); }
+
+  async function lload(){
+    $('lmsg').textContent = ''; $('lrel').disabled = true;
+    try {
+      const r = await Progress.fetch('/api/barcode/list');
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'Erro desconhecido');
+      L.rows = d.rows.map(x => {
+        const a = x.DECLAREDAMOUNT, v = (a === null || a === undefined || a === '') ? null : Math.round(Number(a) / 10000 * 10000) / 10000;
+        return { code: String(x.CONTAINERNUMBER == null ? '' : x.CONTAINERNUMBER), init: String(x.INITIALCONTAINERNMB == null ? '' : x.INITIALCONTAINERNMB).trim() || '(sem nº inicial)', den: (v === null || isNaN(v)) ? null : v, st: x.CONTAINERSTATUS };
+      });
+      L.loaded = true;
+      $('dlist').innerHTML = Array.from(new Set(L.rows.map(r => r.den).filter(v => v !== null))).sort((a, b) => a - b).map(v => '<option value="' + v + '">').join('');
+      $('ilist').innerHTML = Array.from(new Set(L.rows.map(r => r.init))).sort(nat).slice(0, 1000).map(v => '<option value="' + esc(v) + '">').join('');
+      if (d.rows.length >= 100000) $('lmsg').innerHTML = '<div class="err">Lista limitada aos primeiros 100 000 registos.</div>';
+      lrender();
+    } catch (e) { $('lmsg').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
+    finally { $('lrel').disabled = false; }
+  }
+
+  function showTab(t){
+    const list = t === 'list';
+    $('viewCheck').hidden = list; $('viewList').hidden = !list;
+    $('tabCheck').classList.toggle('on', !list); $('tabList').classList.toggle('on', list);
+    if (list && !L.loaded) lload();
+  }
+  $('tabCheck').onclick = () => showTab('check');
+  $('tabList').onclick = () => showTab('list');
+  $('lrel').onclick = lload;
+  $('lfbtn').onclick = e => { e.stopPropagation(); lopen($('lfpanel').hidden); };
+  document.addEventListener('click', e => { if (!$('lfpanel').hidden && !$('lfpanel').contains(e.target) && !$('lfbtn').contains(e.target)) lopen(false); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('lfpanel').hidden) { lopen(false); $('lfbtn').focus(); } });
+  $('lclr').onclick = () => { ['lq', 'ld', 'li'].forEach(id => $(id).value = ''); lrender(); };
+  let lt; ['lq', 'ld', 'li'].forEach(id => $(id).addEventListener('input', () => { clearTimeout(lt); lt = setTimeout(() => { if (L.loaded) lrender(); }, 150); }));
+  $('lgroups').addEventListener('toggle', e => {
+    const d = e.target;
+    if (d.classList && d.classList.contains('grp') && d.open) { const b = d.querySelector('.gb'); if (b && !b.firstChild) b.innerHTML = gbody(L.groups[Number(d.dataset.i)]); }
+  }, true);
+  $('viewList').addEventListener('click', e => {
+    const bc = e.target.closest('.bc');
+    if (bc) { $('codes').value = bc.dataset.code; showTab('check'); check(); return; }
+    const dr = e.target.closest('.drow');
+    if (dr) { const v = dr.dataset.den === 'null' ? 'sem valor' : dr.dataset.den; $('ld').value = $('ld').value.trim() === v ? '' : v; lrender(); }
+  });
+
+  $('go').onclick = check;
+  $('clr').onclick = () => { $('codes').value = ''; $('out').innerHTML = ''; $('msg').textContent = ''; $('codes').focus(); };
+  $('codes').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) check(); });
+})();
+</script>
+</body>
+</html>

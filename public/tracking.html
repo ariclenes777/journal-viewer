@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Post Processing · Mensagens</title>
+<style>
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 var(--font-sans);display:flex;flex-direction:column;
+  padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+header{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:end;padding:16px 20px;background:var(--surface);border-bottom:1px solid var(--line)}
+h1{margin:0 8px 0 0;font-size:20px;font-weight:600;letter-spacing:-.01em;align-self:center}
+.field{display:flex;flex-direction:column;gap:4px}
+.field label{font-size:12px;color:var(--muted)}
+input[type=date],input[type=search]{height:36px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
+input[type=search]{width:min(280px,100%)}
+button{height:36px;padding:0 14px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink);font:inherit;cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:500}
+button:hover{filter:brightness(.96)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.check{display:flex;align-items:center;gap:6px;height:36px;color:var(--muted)}
+.spacer{flex:1}
+#status{padding:8px 20px;color:var(--muted);font-size:13px;min-height:36px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+#status .banner{background:var(--err-bg);color:var(--err);padding:6px 10px;border-radius:6px}
+#status .warn{color:#8a5a00}
+.wrap{flex:1;overflow:auto;margin:0 20px 20px;border:1px solid var(--line);border-radius:8px;background:var(--surface);min-height:0}
+table{border-collapse:separate;border-spacing:0;width:max-content;min-width:100%}
+th,td{padding:7px 12px;text-align:left;white-space:nowrap;max-width:420px;overflow:hidden;text-overflow:ellipsis;border-bottom:1px solid var(--line)}
+th{position:sticky;top:0;background:var(--surface);font-weight:600;font-size:13px;cursor:pointer;user-select:none;z-index:1;border-bottom:2px solid var(--line)}
+th[aria-sort="ascending"]::after{content:" ▲";color:var(--accent);font-size:10px}
+th[aria-sort="descending"]::after{content:" ▼";color:var(--accent);font-size:10px}
+td{font-family:var(--font-mono);font-size:13px}
+td.num{text-align:right}
+td.null{color:var(--muted)}
+tbody tr:nth-child(even){background:var(--zebra)}
+tbody tr{cursor:pointer}
+tbody tr:hover{background:var(--hover)}
+.empty{padding:48px 20px;text-align:center;color:var(--muted)}
+mark{background:#ffd95a;color:#14232b;border-radius:2px;padding:0 1px}
+dialog{border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);padding:0;width:min(640px,94vw);max-height:86vh}
+dialog::backdrop{background:rgba(0,0,0,.4)}
+dialog .head{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line);font-weight:600}
+dialog .body{padding:8px 16px 16px;overflow:auto;max-height:calc(86vh - 56px)}
+dl{margin:0;display:grid;grid-template-columns:minmax(120px,max-content) 1fr;gap:6px 16px}
+dt{color:var(--muted)}
+dd{margin:0;font-family:var(--font-mono);font-size:13px;white-space:pre-wrap;word-break:break-word}
+@media (max-width:600px){header{padding:12px}.wrap{margin:0 8px 8px}#status{padding:8px 12px}}
+header{position:relative}
+[hidden]{display:none!important}
+.fbtn{display:inline-flex;align-items:center;gap:6px;padding:0 10px}
+#fbadge{min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--accent);color:var(--accent-ink);font-size:11px;font-weight:600;display:inline-grid;place-items:center}
+#fpanel{position:absolute;top:calc(100% + 6px);left:20px;right:20px;z-index:20;display:flex;flex-wrap:wrap;gap:12px 16px;align-items:end;padding:16px;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px rgba(10,30,40,.18)}
+@media (max-width:600px){#fpanel{left:8px;right:8px}}
+</style>
+<link rel="stylesheet" href="/theme.css">
+<script src="/progress.js"></script>
+</head>
+<body>
+<header>
+  <a href="/" style="color:var(--accent);text-decoration:none;align-self:center">← Início</a>
+  <h1>Post Processing ↔ Mensagens</h1>
+  <div class="field"><label for="start">Business date de início</label><input type="date" id="start"></div>
+  <div class="field"><label for="end">Business date de fim</label><input type="date" id="end"></div>
+  <button class="primary" id="load">Pesquisar</button>
+  <button id="fbtn" class="fbtn" aria-expanded="false" aria-controls="fpanel" aria-label="Filtros" title="Filtros"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18l-7 8v6l-4 2v-8z"/></svg><span id="fbadge" hidden>0</span></button>
+  <span class="spacer"></span>
+  <button id="csv" disabled>Exportar CSV</button>
+  <div id="fpanel" hidden>
+  <div class="field"><label for="text">Origem (SOURCELOCATIONBARCODE)</label><input type="search" id="text" placeholder="Vazio = todas"></div>
+  <div class="field"><label for="q">Filtrar nos resultados</label><input type="search" id="q" placeholder="Escreve para filtrar"></div>
+  <label class="check"><input type="checkbox" id="auto"> Atualizar a cada 30 s</label>
+  <button id="fclear">Limpar filtros</button>
+  </div>
+</header>
+<div id="status" role="status" aria-live="polite"></div>
+<div class="wrap" id="wrap"><div class="empty">Escolhe uma data e carrega em Atualizar.</div></div>
+
+<dialog id="dlg">
+  <div class="head"><span>Detalhe do registo</span><button id="close">Fechar</button></div>
+  <div class="body"><dl id="detail"></dl></div>
+</dialog>
+
+<script>
+(function(){
+  const $ = (id)=>document.getElementById(id);
+  const state = { columns:[], rows:[], view:[], sortCol:'TRACKINGSTARTDATETIME', sortDir:1, timer:null, date:'', file:'', term:'' };
+
+  // valores iniciais (os mesmos da query de exemplo)
+  $('start').value = '2026-10-01';
+  $('end').value = '2026-10-01';
+  $('text').value = 'PostProcessing';
+
+  function fmt(v){
+    if (v === null || v === undefined) return null;
+    if (typeof v === 'string') {
+      const m = v.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?Z?$/);
+      if (m) {
+        const day = m[3] + '-' + m[2] + '-' + m[1];
+        return (m[4]+m[5]+m[6] === '000000') ? day : day + ' ' + m[4] + ':' + m[5] + ':' + m[6];
+      }
+    }
+    if (typeof v === 'object') return JSON.stringify(v);
+    return String(v);
+  }
+
+  function setStatus(html, cls){ $('status').innerHTML = html; }
+
+  async function load(){
+    const start = $('start').value, end = $('end').value, text = $('text').value.trim();
+    if (!start || !end) { setStatus('<span class="banner">Escolhe a data de início e a data de fim.</span>'); return; }
+    if (end < start) { setStatus('<span class="banner">A data de fim tem de ser igual ou posterior à data de início.</span>'); return; }
+    setStatus('A carregar…');
+    $('load').disabled = true;
+    try {
+      const url = '/api/tracking?start=' + encodeURIComponent(start) + '&end=' + encodeURIComponent(end) + '&source=' + encodeURIComponent(text);
+      const r = await Progress.fetch(url);
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || 'Erro desconhecido');
+      state.columns = data.columns; state.rows = data.rows;
+      state.date = start.split('-').reverse().join('-') + ' a ' + end.split('-').reverse().join('-');
+      state.file = start + '_' + end; state.term = text;
+      if (!state.columns.includes(state.sortCol)) state.sortCol = null;
+      render(data.truncated, data.max);
+    } catch (e) {
+      setStatus('<span class="banner">' + escapeHtml(e.message) + '</span>');
+    } finally { $('load').disabled = false; }
+  }
+
+  function escapeHtml(s){ return String(s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+  function applyView(){
+    const q = $('q').value.trim().toLowerCase();
+    let v = state.rows;
+    if (q) v = v.filter(row => state.columns.some(c => { const s = fmt(row[c]); return s && s.toLowerCase().includes(q); }));
+    if (state.sortCol) {
+      const c = state.sortCol, d = state.sortDir;
+      v = v.slice().sort((a,b)=>{
+        const x=a[c], y=b[c];
+        if (x==null && y==null) return 0; if (x==null) return 1; if (y==null) return -1;
+        if (typeof x==='number' && typeof y==='number') return (x-y)*d;
+        return String(x).localeCompare(String(y), undefined, {numeric:true})*d;
+      });
+    }
+    state.view = v;
+  }
+
+  function render(truncated, max){
+    applyView();
+    const n = state.rows.length, m = state.view.length;
+    let s = '<span>' + (m===n ? n + ' registos' : m + ' de ' + n + ' registos') + ' no período ' + state.date + (state.term ? ' com “' + escapeHtml(state.term) + '”' : '') + '</span>';
+    if (truncated) s += '<span class="warn">Resultado limitado aos primeiros ' + max + ' registos.</span>';
+    setStatus(s);
+    $('csv').disabled = m === 0;
+
+    if (n === 0) { $('wrap').innerHTML = '<div class="empty">Sem registos no período ' + escapeHtml(state.date) + (state.term ? ' com o texto “' + escapeHtml(state.term) + '”' : '') + '. Experimenta outras datas ou outro texto.</div>'; return; }
+    if (m === 0) { $('wrap').innerHTML = '<div class="empty">Nenhum registo corresponde ao filtro.</div>'; return; }
+
+    const numeric = {};
+    state.columns.forEach(c => { numeric[c] = state.rows.slice(0,50).every(r => r[c]==null || typeof r[c]==='number'); });
+
+    let h = '<table><thead><tr>';
+    state.columns.forEach(c => {
+      const sort = state.sortCol===c ? (state.sortDir===1?'ascending':'descending') : 'none';
+      h += '<th scope="col" tabindex="0" data-col="'+escapeHtml(c)+'" aria-sort="'+sort+'">'+escapeHtml(c)+'</th>';
+    });
+    h += '</tr></thead><tbody>';
+    state.view.forEach((row,i) => {
+      h += '<tr data-i="'+i+'">';
+      state.columns.forEach(c => {
+        const v = fmt(row[c]);
+        h += v===null ? '<td class="null">—</td>' : '<td'+(numeric[c]?' class="num"':'')+' title="'+escapeHtml(v)+'">'+(c==='ENTRY' ? hl(v) : escapeHtml(v))+'</td>';
+      });
+      h += '</tr>';
+    });
+    h += '</tbody></table>';
+    $('wrap').innerHTML = h;
+  }
+
+  // realça o texto pesquisado na coluna ENTRY
+  function hl(v){
+    const t = state.term;
+    if (!t) return escapeHtml(v);
+    const re = new RegExp(t.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'), 'gi');
+    let out = '', last = 0, m;
+    while ((m = re.exec(v)) !== null) {
+      if (m[0] === '') { re.lastIndex++; continue; }
+      out += escapeHtml(v.slice(last, m.index)) + '<mark>' + escapeHtml(m[0]) + '</mark>';
+      last = m.index + m[0].length;
+    }
+    return out + escapeHtml(v.slice(last));
+  }
+
+  function sortBy(col){
+    if (state.sortCol===col) state.sortDir *= -1; else { state.sortCol=col; state.sortDir=1; }
+    render();
+  }
+
+  $('wrap').addEventListener('click', (e)=>{
+    const th = e.target.closest('th'); if (th) return sortBy(th.dataset.col);
+    const tr = e.target.closest('tbody tr'); if (!tr) return;
+    const row = state.view[+tr.dataset.i];
+    $('detail').innerHTML = state.columns.map(c => '<dt>'+escapeHtml(c)+'</dt><dd>'+(fmt(row[c])===null?'—':escapeHtml(fmt(row[c])))+'</dd>').join('');
+    $('dlg').showModal();
+  });
+  $('wrap').addEventListener('keydown', (e)=>{ if ((e.key==='Enter'||e.key===' ') && e.target.matches('th')) { e.preventDefault(); sortBy(e.target.dataset.col); }});
+  $('close').onclick = ()=>$('dlg').close();
+  $('dlg').addEventListener('click', e=>{ if (e.target===$('dlg')) $('dlg').close(); });
+
+  let t; $('q').addEventListener('input', ()=>{ clearTimeout(t); t=setTimeout(()=>{ if(state.rows.length) render(); },150); });
+  $('load').onclick = load;
+  ['start','end','text'].forEach(id => $(id).addEventListener('keydown', e => { if (e.key === 'Enter') load(); }));
+
+  $('auto').addEventListener('change', (e)=>{
+    clearInterval(state.timer);
+    if (e.target.checked) state.timer = setInterval(load, 30000);
+  });
+
+  $('csv').onclick = ()=>{
+    const esc = v => { const s = fmt(v) ?? ''; return /[",;\n]/.test(s) ? '"'+s.replace(/"/g,'""')+'"' : s; };
+    const lines = [state.columns.join(';')].concat(state.view.map(r => state.columns.map(c=>esc(r[c])).join(';')));
+    const blob = new Blob(['\ufeff' + lines.join('\r\n')], {type:'text/csv;charset=utf-8'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = 'tracking_' + state.file + '.csv'; a.click();
+    URL.revokeObjectURL(a.href);
+  };
+
+  load();
+})();
+</script>
+<script>
+(function(){
+  const btn = document.getElementById('fbtn'), panel = document.getElementById('fpanel'), badge = document.getElementById('fbadge');
+  const inputs = [].slice.call(panel.querySelectorAll('input'));
+  function update(){
+    const n = inputs.filter(i => i.type === 'checkbox' ? i.checked : i.value.trim() !== '').length;
+    badge.textContent = n; badge.hidden = !n;
+  }
+  function setOpen(o){ panel.hidden = !o; btn.setAttribute('aria-expanded', String(o)); }
+  btn.addEventListener('click', e => { e.stopPropagation(); setOpen(panel.hidden); });
+  document.addEventListener('click', e => { if (!panel.hidden && !panel.contains(e.target) && !btn.contains(e.target)) setOpen(false); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !panel.hidden) { setOpen(false); btn.focus(); } });
+  panel.addEventListener('input', update); panel.addEventListener('change', update);
+  panel.addEventListener('click', e => {
+    if (e.target.id === 'clear') setTimeout(update, 0);
+    if (e.target.id === 'fclear') {
+      inputs.forEach(i => { if (i.type === 'checkbox') { i.checked = false; i.dispatchEvent(new Event('change', { bubbles: true })); } else { i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); } });
+      update();
+    }
+  });
+  update();
+})();
+</script>
+</body>
+</html>

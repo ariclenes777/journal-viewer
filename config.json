@@ -1,0 +1,11 @@
+{
+  "server": "WIN-4AO6NDOC465",
+  "database": "COMPASSVMS",
+  "integratedSecurity": false,
+  "user": "sa",
+  "password": "LUANDA6angola*",
+  "encrypt": false,
+  "trustServerCertificate": true,
+  "port": 3000,
+  "maxRows": 20000
+}
