@@ -4,20 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Selos da CBS</title>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <script src="/progress.js"></script>
 <style>
-:root{--bg:#eef1f2;--surface:#fbfcfc;--ink:#14232b;--muted:#5d6e77;--line:#d5dcdf;--accent:#0f5c6e;--accent-ink:#fff;--zebra:#f4f7f8;--err:#a3261b;--err-bg:#fbe9e7;--ok:#17703a;--ok-bg:#e4f4ea;--warn:#8a5a00;--warn-bg:#fdf1d6;color-scheme:light}
-@media (prefers-color-scheme:dark){:root{--bg:#0f1a1f;--surface:#15232a;--ink:#e3ecef;--muted:#8fa3ad;--line:#26373f;--accent:#4fb3c9;--accent-ink:#06222a;--zebra:#182830;--err:#ff9d92;--err-bg:#3a1b18;--ok:#7fd7a0;--ok-bg:#16301f;--warn:#f0c46a;--warn-bg:#3a2e12;color-scheme:dark}}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "IBM Plex Sans",system-ui,sans-serif;padding:0 0 40px}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 var(--font-sans);padding:0 0 40px}
 header{display:flex;flex-wrap:wrap;gap:12px 16px;align-items:center;padding:16px 20px;background:var(--surface);border-bottom:1px solid var(--line)}
 header a{color:var(--accent);text-decoration:none}
 h1{margin:0;font-size:20px;font-weight:600}
 main{max-width:1000px;margin:0 auto;padding:16px 20px}
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
 label{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}
-textarea{width:100%;min-height:84px;padding:10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:13px "IBM Plex Mono",monospace;resize:vertical}
+textarea{width:100%;min-height:84px;padding:10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:13px var(--font-mono);resize:vertical}
 .row{display:flex;gap:12px;align-items:center;margin-top:10px;flex-wrap:wrap}
 button{height:36px;padding:0 18px;border:1px solid var(--accent);border-radius:6px;background:var(--accent);color:var(--accent-ink);font:inherit;font-weight:500;cursor:pointer;white-space:nowrap}
 button.sec{background:var(--surface);color:var(--ink);border-color:var(--line)}
@@ -32,19 +29,20 @@ button:disabled{opacity:.5}
 .pill.ok{background:var(--ok-bg);color:var(--ok)}
 .pill.warn{background:var(--warn-bg);color:var(--warn)}
 .pill.bad{background:var(--err-bg);color:var(--err)}
-.code{font:500 14px "IBM Plex Mono",monospace}
+.code{font:500 14px var(--font-mono)}
 .why{color:var(--muted);margin-top:2px}
 .seals{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px;margin-top:10px}
 .seal{border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:var(--zebra)}
 .seal .k{font-size:11px;color:var(--muted)}
-.seal .v{font:500 14px "IBM Plex Mono",monospace;word-break:break-all}
+.seal .v{font:500 14px var(--font-mono);word-break:break-all}
 .seal .v.scan{font-weight:400;font-size:13px;color:var(--muted)}
 details{margin-top:10px}summary{cursor:pointer;color:var(--muted);font-size:12px}
 .scroll{overflow:auto;border:1px solid var(--line);border-radius:6px;margin-top:6px}
-table{border-collapse:collapse;font:12px "IBM Plex Mono",monospace;min-width:100%}
+table{border-collapse:collapse;font:12px var(--font-mono);min-width:100%}
 th,td{padding:4px 10px;text-align:left;white-space:nowrap;border-bottom:1px solid var(--line)}
 @media (max-width:640px){.res{flex-direction:column}.pill{min-width:0}}
 </style>
+<link rel="stylesheet" href="/theme.css">
 </head>
 <body>
 <header><a href="/">← Início</a><h1>Selos da CBS</h1></header>

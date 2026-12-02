@@ -4,12 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>COMPASS · Ferramentas</title>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#eef1f2;--surface:#fbfcfc;--ink:#14232b;--muted:#5d6e77;--line:#d5dcdf;--accent:#0f5c6e;--danger:#a3261b;--danger-bg:#fbe9e7;color-scheme:light}
-@media (prefers-color-scheme:dark){:root{--bg:#0f1a1f;--surface:#15232a;--ink:#e3ecef;--muted:#8fa3ad;--line:#26373f;--accent:#4fb3c9;--danger:#ff9d92;--danger-bg:#3a1b18;color-scheme:dark}}
 *{box-sizing:border-box}
-body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:15px/1.5 "IBM Plex Sans",system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:15px/1.5 var(--font-sans);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px}
 main{width:min(820px,100%)}
 h1{font-size:28px;font-weight:600;letter-spacing:-.02em;margin:0 0 6px}
 p.sub{margin:0 0 28px;color:var(--muted)}
@@ -25,6 +22,7 @@ h2{margin:0 0 6px;font-size:18px}
 .tag{display:inline-block;margin-top:14px;font-size:12px;font-weight:600;padding:2px 8px;border-radius:99px;background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent)}
 .danger .tag{background:var(--danger-bg);color:var(--danger)}
 </style>
+<link rel="stylesheet" href="/theme.css">
 </head>
 <body>
 <main>

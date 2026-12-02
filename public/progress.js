@@ -3,9 +3,9 @@
    baseia-se no tempo que a mesma consulta demorou da ultima vez (guardado neste browser) e nunca passa de 95%
    ate a resposta chegar. Na primeira vez mostra so o tempo decorrido. */
 (function () {
-  var css = '#ldbox{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:1000;width:min(440px,calc(100vw - 24px));background:var(--surface,#fff);color:var(--ink,#111);border:1px solid var(--line,#ccc);border-radius:10px;padding:10px 14px;box-shadow:0 10px 30px rgba(0,0,0,.22);font:13px/1.4 "IBM Plex Sans",system-ui,sans-serif}' +
+  var css = '#ldbox{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:1000;width:min(440px,calc(100vw - 24px));background:var(--glass-tint-strong,#fff);-webkit-backdrop-filter:var(--glass-blur,none);backdrop-filter:var(--glass-blur,none);color:var(--ink,#111);border:1px solid var(--glass-rim,#ccc);border-radius:var(--radius-glass,12px);padding:12px 16px;box-shadow:var(--glass-shine,none),0 0 0 1px var(--glass-edge,transparent),var(--glass-shadow-strong,0 10px 30px rgba(0,0,0,.22));font:500 13px/1.4 var(--font-sans,system-ui,sans-serif)}' +
     '#ldbox[hidden]{display:none}.ld-row{display:flex;justify-content:space-between;gap:10px;margin-bottom:8px}#ldpct{font-variant-numeric:tabular-nums;color:var(--muted,#666)}' +
-    '.ld-track{height:6px;border-radius:3px;background:var(--line,#ddd);overflow:hidden}.ld-fill{height:100%;width:0;background:var(--accent,#0f5c6e);border-radius:3px;transition:width .3s}' +
+    '.ld-track{height:6px;border-radius:999px;background:var(--line,#ddd);overflow:hidden}.ld-fill{height:100%;width:0;background:linear-gradient(90deg,var(--color-primary-strong,#112d4e),var(--accent,#3f72af));border-radius:999px;box-shadow:0 0 8px var(--accent,#3f72af);transition:width var(--motion-slow,260ms)}' +
     '.ld-ind .ld-fill{width:35%;transition:none;animation:ldmove 1.1s ease-in-out infinite alternate}@keyframes ldmove{from{transform:translateX(-30%)}to{transform:translateX(190%)}}' +
     '@media (prefers-reduced-motion:reduce){.ld-ind .ld-fill{animation:none;width:100%;opacity:.45}}';
   var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
