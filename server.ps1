@@ -79,6 +79,13 @@ function Handle-Destructive($ctx, [string]$tool) {
     if ($ref -notmatch '^[A-Za-z0-9_,-]{1,255}$') { Send-Error $ctx 'Referencias invalidas. Usa so letras, numeros e virgulas.' 400; return }
   }
   elseif ($ref -notmatch '^[A-Za-z0-9_-]{1,30}$') { Send-Error $ctx 'Referencia invalida.' 400; return }
+  $pfx = 'B'
+  if ($tool -eq 'fixid') {
+    $pfx = ([string]$body.prefix).Trim()
+    if (-not $pfx) { $pfx = 'B' }
+    if ($pfx -notmatch '^[A-Za-z][A-Za-z ]{0,19}$') { Send-Error $ctx 'Prefixo invalido (so letras, ate 20).' 400; return }
+  }
+  $simKey = "$tool|$ref|$pfx"
   $note = ([string]$body.note).Trim()
   if (-not $note) { $note = "Issue $ref" }
   if ($note.Length -gt 30) { $note = $note.Substring(0, 30) }
@@ -87,10 +94,10 @@ function Handle-Destructive($ctx, [string]$tool) {
     $conf = ([string]$body.confirm).Trim()
     if ($tool -eq 'unallocate') { $conf = $conf -replace '\s', '' }
     if ($conf -cne $ref) { Send-Error $ctx 'A confirmacao nao coincide com a referencia.' 400; return }
-    $t = $script:sim["$tool|$ref"]
+    $t = $script:sim[$simKey]
     if (-not $t -or ((Get-Date) - $t).TotalMinutes -gt 30) { Send-Error $ctx 'Faz primeiro uma simulacao desta referencia (valida 30 minutos).' 400; return }
   }
-  $sqlFile = if ($tool -eq 'unallocate') { 'sql\unallocate_orders.sql' } else { 'sql\delete_deposit.sql' }
+  $sqlFile = if ($tool -eq 'unallocate') { 'sql\unallocate_orders.sql' } elseif ($tool -eq 'fixid') { 'sql\fix_container_ids.sql' } else { 'sql\delete_deposit.sql' }
   $sql = Get-Content (Join-Path $root $sqlFile) -Raw -Encoding UTF8
   $sets = New-Object System.Text.StringBuilder
   $nSets = 0
@@ -105,6 +112,7 @@ function Handle-Destructive($ctx, [string]$tool) {
     } else {
       $a = $cmd.Parameters.Add('@depositRef', [System.Data.SqlDbType]::VarChar, 30); $a.Value = $ref
       $b = $cmd.Parameters.Add('@note', [System.Data.SqlDbType]::VarChar, 30); $b.Value = $note
+      if ($tool -eq 'fixid') { $p2 = $cmd.Parameters.Add('@prefix', [System.Data.SqlDbType]::VarChar, 20); $p2.Value = $pfx }
     }
     $c = $cmd.Parameters.Add('@commit', [System.Data.SqlDbType]::Bit); $c.Value = $commit
     $r = $cmd.ExecuteReader()
@@ -138,7 +146,7 @@ function Handle-Destructive($ctx, [string]$tool) {
     $r.Close()
   } finally { $conn.Close() }
 
-  if (-not $commit) { $script:sim["$tool|$ref"] = Get-Date } else { $script:sim.Remove("$tool|$ref") }
+  if (-not $commit) { $script:sim[$simKey] = Get-Date } else { $script:sim.Remove($simKey) }
   $logDir = Join-Path $root 'logs'
   if (-not (Test-Path $logDir)) { New-Item -ItemType Directory -Path $logDir | Out-Null }
   $mode = $tool.ToUpper() + '-' + $(if ($commit) { 'COMMIT' } else { 'SIMULACAO' })
@@ -346,6 +354,29 @@ function Handle-Dashboard($ctx) {
   Send-Json $ctx ('{"start":' + (JStr $start) + ',"end":' + (JStr $end) + ',"columns":[' + $colsJson + '],"rows":[' + $sb.ToString() + ']}')
 }
 
+function Handle-Seals($ctx) {
+  $raw = Get-Qs $ctx 'codes'
+  $codes = @($raw -split '[\s,;]+' | Where-Object { $_ -ne '' } | Select-Object -Unique)
+  if ($codes.Count -eq 0) { Send-Error $ctx 'Indica pelo menos uma CBS ou um selo.' 400; return }
+  if ($codes.Count -gt 200) { Send-Error $ctx 'Maximo de 200 codigos por consulta.' 400; return }
+  foreach ($c in $codes) {
+    if ($c -notmatch '^[A-Za-z0-9_.-]{1,60}$') { Send-Error $ctx ('Codigo invalido: ' + $c) 400; return }
+  }
+  $sql = Get-Content (Join-Path $root 'sql\cbs_seals.sql') -Raw -Encoding UTF8
+  $conn = New-Object System.Data.SqlClient.SqlConnection $cs.ConnectionString
+  try {
+    $conn.Open()
+    $cmd = $conn.CreateCommand()
+    $cmd.CommandTimeout = 60
+    $cmd.CommandText = $sql
+    $pp = $cmd.Parameters.Add('@codes', [System.Data.SqlDbType]::VarChar, 4000); $pp.Value = ($codes -join ',')
+    $r = $cmd.ExecuteReader()
+    $set1 = Read-Set $r 5000
+    $r.Close()
+  } finally { $conn.Close() }
+  Send-Json $ctx ('{"codes":[' + (($codes | ForEach-Object { JStr $_ }) -join ',') + '],"seals":' + $set1 + '}')
+}
+
 function Read-Set($r, [int]$max) {
   $n = $r.FieldCount
   $names = New-Object 'string[]' $n
@@ -368,11 +399,11 @@ function Read-Set($r, [int]$max) {
 
 function Handle-Barcode($ctx) {
   $raw = Get-Qs $ctx 'codes'
-  $codes = @($raw -split '[\s,;]+' | Where-Object { $_ -ne '' } | Select-Object -Unique)
+  $codes = @($raw -split '[,;\r\n]+' | ForEach-Object { ($_ -replace '\s+', ' ').Trim() } | Where-Object { $_ -ne '' } | Select-Object -Unique)   # separa por virgula/linha: os IDs podem ter espaco (B 251)
   if ($codes.Count -eq 0) { Send-Error $ctx 'Indica pelo menos um barcode.' 400; return }
   if ($codes.Count -gt 100) { Send-Error $ctx 'Maximo de 100 barcodes por consulta.' 400; return }
   foreach ($c in $codes) {
-    if ($c -notmatch '^[A-Za-z0-9_.-]{1,60}$') { Send-Error $ctx ('Barcode invalido: ' + $c) 400; return }
+    if ($c -notmatch '^[A-Za-z0-9_. -]{1,60}$') { Send-Error $ctx ('Barcode invalido: ' + $c) 400; return }
   }
   $sql = Get-Content (Join-Path $root 'sql\barcode.sql') -Raw -Encoding UTF8
   $conn = New-Object System.Data.SqlClient.SqlConnection $cs.ConnectionString
@@ -423,6 +454,8 @@ while ($listener.IsListening) {
     elseif ($path -eq '/journal') { Send-File $ctx 'public\index.html' }
     elseif ($path -eq '/delete') { Send-File $ctx 'public\delete.html' }
     elseif ($path -eq '/api/delete' -and $ctx.Request.HttpMethod -eq 'POST') { Handle-Destructive $ctx 'deposit' }
+    elseif ($path -eq '/fixid') { Send-File $ctx 'public\fix_ids.html' }
+    elseif ($path -eq '/api/fixid' -and $ctx.Request.HttpMethod -eq 'POST') { Handle-Destructive $ctx 'fixid' }
     elseif ($path -eq '/unallocate') { Send-File $ctx 'public\unallocate.html' }
     elseif ($path -eq '/api/unallocate' -and $ctx.Request.HttpMethod -eq 'POST') { Handle-Destructive $ctx 'unallocate' }
     elseif ($path -eq '/tracking') { Send-File $ctx 'public\tracking.html' }
@@ -435,6 +468,8 @@ while ($listener.IsListening) {
     elseif ($path -eq '/barcode') { Send-File $ctx 'public\barcode.html' }
     elseif ($path -eq '/api/barcode') { Handle-Barcode $ctx }
     elseif ($path -eq '/api/barcode/list') { Handle-BarcodeList $ctx }
+    elseif ($path -eq '/seals') { Send-File $ctx 'public\seals.html' }
+    elseif ($path -eq '/api/seals') { Handle-Seals $ctx }
     elseif ($path -eq '/nnpallet') { Send-File $ctx 'public\nnpallet.html' }
     elseif ($path -eq '/nnpallet.js') { Send-Bytes $ctx ([IO.File]::ReadAllBytes((Join-Path $root 'public\nnpallet.js'))) 'text/javascript; charset=utf-8' }
     elseif ($path -eq '/vendor/xlsx.core.min.js') { Send-Bytes $ctx ([IO.File]::ReadAllBytes((Join-Path $root 'public\vendor\xlsx.core.min.js'))) 'text/javascript; charset=utf-8' }

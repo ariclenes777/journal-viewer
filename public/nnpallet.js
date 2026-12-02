@@ -9,7 +9,7 @@
   // Estrutura de destino (igual ao ficheiro NNPallet_BNA-SEDE_20261127_6700000955.xlsx; "SUFFIC" e a grafia do modelo)
   var HEADERS = ['Pallet Prefix', 'Pallet Number', 'Box Prefix', 'BOX ID', 'QUANTITY', 'CURRENCY CODE', 'DENOMINATION', 'SERIES', 'PREFIX', 'SUFFIC', 'STARTING #'];
   var KEYS = ['palletPrefix', 'palletNumber', 'boxPrefix', 'boxId', 'quantity', 'currency', 'denomination', 'series', 'prefix', 'suffix', 'starting'];
-  var FIXED = { palletPrefix: 'B ', boxPrefix: 'B ', series: 2020 };
+  var FIXED = { palletPrefix: 'B', boxPrefix: 'B', series: 2020 };
   var NUMERIC = { palletNumber: 1, boxId: 1, quantity: 1, series: 1, starting: 1 };
   var OPTIONAL = { suffix: 1 };
   var MATCH = {
@@ -131,7 +131,7 @@
         if (!any) continue;
         var o = {};
         KEYS.forEach(function (k) { o[k] = cols[k] === undefined ? (OPTIONAL[k] ? '' : undefined) : normValue(k, raw[k], probs, r + 1); });
-        // regras Compass: paletes e caixas "B <número>" (prefixo com espaço) e série fixa
+        // regras Compass: prefixo base "B" (o espaço/junto escolhe-se em applyFormat) e série fixa
         o.palletPrefix = FIXED.palletPrefix; o.boxPrefix = FIXED.boxPrefix; o.series = FIXED.series;
         rows.push(KEYS.map(function (k) { return o[k] === undefined ? '' : o[k]; }));
         o._row = r + 1;
@@ -216,5 +216,26 @@
     return { ok: !problems.length, problems: problems, name: 'NNPallet_' + (s || 'FORNECEDOR') + '_' + ymd(date) + '_' + (p || 'PO') + '.xlsx' };
   }
 
-  return { HEADERS: HEADERS, convert: convert, toBuffer: toBuffer, buildName: buildName, ymd: ymd };
+  // fmt: { palletPrefix:'B', palletSep:'' | ' ' | '\u00a0', boxPrefix:'B', boxSep:'' | ' ' | '\u00a0' }
+  // O prefixo gravado no Excel = texto + separador. Com separador vazio o Compass mostra "B251"; com espaço, "B 251".
+  function applyFormat(rows, fmt) {
+    fmt = fmt || {};
+    var P = String(fmt.palletPrefix == null ? FIXED.palletPrefix : fmt.palletPrefix).trim(), ps = fmt.palletSep || '';
+    var B = String(fmt.boxPrefix == null ? FIXED.boxPrefix : fmt.boxPrefix).trim(), bs = fmt.boxSep || '';
+    // 'lead' = espaço normal no INÍCIO do número (texto " 251")
+    // 'mid'  = espaço no MEIO: prefixo "B 2" + número "51" (o prefixo acaba num dígito, não há espaço nas pontas)
+    function one(pre, sep, n) {
+      var s = String(n);
+      if (sep === 'lead') return [pre, ' ' + s];
+      if (sep === 'mid' && s.length > 1) { var rest = s.slice(1); return [pre + ' ' + s.charAt(0), rest.charAt(0) === '0' ? rest : Number(rest)]; }
+      return [pre + (sep === 'mid' ? ' ' : sep), n];
+    }
+    return rows.map(function (r) {
+      var c = r.slice(), p = one(P, ps, r[1]), b = one(B, bs, r[3]);
+      c[0] = p[0]; c[1] = p[1]; c[2] = b[0]; c[3] = b[1];
+      return c;
+    });
+  }
+
+  return { HEADERS: HEADERS, convert: convert, toBuffer: toBuffer, buildName: buildName, ymd: ymd, applyFormat: applyFormat };
 });

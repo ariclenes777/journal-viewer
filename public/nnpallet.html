@@ -4,9 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Converter paletes</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
+:root{--bg:#eef1f2;--surface:#fbfcfc;--ink:#14232b;--muted:#5d6e77;--line:#d5dcdf;--accent:#0f5c6e;--accent-ink:#fff;--zebra:#f4f7f8;--err:#a3261b;--err-bg:#fbe9e7;--ok:#17703a;--ok-bg:#e4f4ea;--warn:#8a5a00;--warn-bg:#fdf1d6;--drop:#e3eef1;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1a1f;--surface:#15232a;--ink:#e3ecef;--muted:#8fa3ad;--line:#26373f;--accent:#4fb3c9;--accent-ink:#06222a;--zebra:#182830;--err:#ff9d92;--err-bg:#3a1b18;--ok:#7fd7a0;--ok-bg:#16301f;--warn:#f0c46a;--warn-bg:#3a2e12;--drop:#1c313a;color-scheme:dark}}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 var(--font-sans);padding:0 0 40px}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "IBM Plex Sans",system-ui,sans-serif;padding:0 0 40px}
 header{display:flex;flex-wrap:wrap;gap:12px 16px;align-items:center;padding:16px 20px;background:var(--surface);border-bottom:1px solid var(--line)}
 header a{color:var(--accent);text-decoration:none}
 h1{margin:0;font-size:20px;font-weight:600}
@@ -19,7 +22,7 @@ button.sec{background:var(--surface);color:var(--ink);border-color:var(--line)}
 button:disabled{opacity:.45;cursor:not-allowed}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .top{display:grid;grid-template-columns:minmax(180px,1fr) minmax(160px,220px);gap:14px;align-items:end}
-.fname{font:500 13px var(--font-mono);word-break:break-all}
+.fname{font:500 13px "IBM Plex Mono",monospace;word-break:break-all}
 .hint{color:var(--muted);font-size:12px}
 #drop{display:block;border:2px dashed var(--line);border-radius:12px;padding:30px 16px;text-align:center;cursor:pointer;background:var(--drop);color:var(--muted);margin-top:14px}
 #drop.over{border-color:var(--accent);color:var(--ink)}
@@ -44,7 +47,7 @@ li.i{background:var(--ok-bg);color:var(--ok)}
 li.n{background:var(--zebra);color:var(--muted)}
 details summary{cursor:pointer;color:var(--accent);margin-top:6px}
 .scroll{overflow:auto;border:1px solid var(--line);border-radius:6px;margin-top:6px}
-table{border-collapse:collapse;width:max-content;min-width:100%;font:12px var(--font-mono)}
+table{border-collapse:collapse;width:max-content;min-width:100%;font:12px "IBM Plex Mono",monospace}
 th,td{padding:4px 10px;text-align:left;white-space:nowrap;border-bottom:1px solid var(--line)}
 th{background:var(--surface);position:sticky;top:0}
 tbody tr:nth-child(even){background:var(--zebra)}
@@ -57,12 +60,12 @@ tbody tr:nth-child(even){background:var(--zebra)}
 .lb .o{display:flex;gap:10px;justify-content:space-between;padding:7px 12px;cursor:pointer;border-bottom:1px solid var(--line)}
 .lb .o:last-child{border-bottom:0}
 .lb .o.on,.lb .o:hover{background:var(--drop)}
-.lb .o b{font-family:var(--font-mono);font-weight:500}
+.lb .o b{font-family:"IBM Plex Mono",monospace;font-weight:500}
 .lb .o .m{color:var(--muted);font-size:12px}
 .lb .o.used .m{color:var(--warn)}
 .lb .e0{padding:10px 12px;color:var(--muted)}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
-.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--zebra);border-radius:999px;padding:2px 4px 2px 10px;font:500 12px var(--font-mono)}
+.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--zebra);border-radius:999px;padding:2px 4px 2px 10px;font:500 12px "IBM Plex Mono",monospace}
 .chip.w{border-color:var(--warn);background:var(--warn-bg);color:var(--warn)}
 .chip button{height:20px;width:20px;padding:0;border-radius:50%;border:0;background:transparent;color:inherit;font-size:14px;line-height:1}
 .chip button:hover{background:var(--line)}
@@ -74,9 +77,12 @@ tbody tr:nth-child(even){background:var(--zebra)}
 .pool div{font-size:13px}.pool b{font-size:18px;font-weight:600;display:block}
 h2{font-size:16px;margin:20px 0 10px;font-weight:600}
 .addrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+.fmt{display:grid;grid-template-columns:90px 160px 90px 160px 1fr;gap:12px;align-items:end;margin:0 0 14px}
+.fmt select{width:100%;height:36px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit;padding:0 6px}
+.fmt input{text-align:center}
+@media (max-width:640px){.fmt{grid-template-columns:1fr 1fr}}
 @media (max-width:640px){.top,.po{grid-template-columns:1fr}}
 </style>
-<link rel="stylesheet" href="/theme.css">
 </head>
 <body>
 <header><a href="/">← Início</a><h1>Converter ficheiros do fabricante (NNPallet)</h1></header>
@@ -116,6 +122,12 @@ h2{font-size:16px;margin:20px 0 10px;font-weight:600}
   const nameFor = o => NNPallet.buildName($('sup').value, o.po, new Date());
   const byNum = (a, b) => (a.num - b.num) || String(a.key).localeCompare(String(b.key));
   const lbl = p => String(p.num);
+  const SEP = { '': 'Junto', ' ': 'Separado', '\u00a0': 'Separado (espaço fixo)', 'lead': 'Separado (espaço no número)', 'mid': 'Separado (espaço no prefixo)' };
+  let lastFmt = { palletPrefix: 'B', palletSep: ' ', boxPrefix: 'B', boxSep: ' ' };
+  try { const f = JSON.parse(localStorage.getItem('nnpallet.fmt') || 'null'); if (f && typeof f.palletPrefix === 'string') lastFmt = Object.assign(lastFmt, f); } catch (e) {}
+  const fmtRows = (o, rows) => NNPallet.applyFormat(rows, o.fmt);
+  const shown = v => (v === 'lead' || v === 'mid') ? ' ' : String(v).replace(/\u00a0/g, ' ');
+  const exId = (pre, sep, n) => esc(String(pre).trim() + shown(sep) + n);
   const sum = rows => rows.reduce((t, r) => t + (Number(r[4]) || 0), 0);
 
   // ---------- pool de paletes ----------
@@ -161,16 +173,23 @@ h2{font-size:16px;margin:20px 0 10px;font-weight:600}
   function selPallets(o){ return o.sel.map(k => pool.get(k)).filter(Boolean).sort(byNum); }
 
   function cardHtml(o){
-    const ps = selPallets(o), rows = [].concat.apply([], ps.map(p => p.rows));
+    const ps = selPallets(o), rows = [].concat.apply([], ps.map(p => p.rows)), frows = fmtRows(o, rows);
     const dn = Array.from(new Set(rows.map(r => r[6]))).join(', ') || '—';
     const kp = (l, v, sm) => '<div class="kpi"><div class="l">' + l + '</div><div class="v' + (sm ? ' s' : '') + '">' + v + '</div></div>';
     const warn = [];
     ps.forEach(p => { const u = usedElsewhere(o, p.key); if (u.length) warn.push('Palete ' + lbl(p) + ' também está em: ' + u.map(x => x.po ? 'PO ' + x.po : 'ficheiro sem PO').join(', ') + '.'); });
-    const prev = rows.slice(0, 6).concat(rows.length > 6 ? [rows[rows.length - 1]] : []);
+    const prev = frows.slice(0, 6).concat(frows.length > 6 ? [frows[frows.length - 1]] : []);
+    const ex = rows.length ? rows[0] : [null, 251, null, 11389];
+    const sel = (role, cur) => '<select data-act="fmt" data-f="' + role + '">' + Object.keys(SEP).map(k => '<option value="' + (k === '\u00a0' ? 'nb' : k === ' ' ? 'sp' : k === 'lead' ? 'ld' : k === 'mid' ? 'md' : 'no') + '"' + (k === cur ? ' selected' : '') + '>' + SEP[k] + '</option>').join('') + '</select>';
     return '<div class="card" data-id="' + o.id + '">' +
       '<div class="ch"><span class="src">Ficheiro novo</span><button class="sec rm" data-act="rm">Remover</button></div>' +
       '<div class="po"><div><label for="po' + o.id + '">PO</label><input type="text" id="po' + o.id + '" data-act="po" value="' + esc(o.po) + '" placeholder="Ex.: 6700000955" autocomplete="off" inputmode="numeric"></div>' +
       '<div><label>Nome do ficheiro</label><div class="fname" data-role="name"></div></div></div>' +
+      '<div class="fmt"><div><label>Prefixo da palete</label><input type="text" data-act="fmt" data-f="palletPrefix" value="' + esc(o.fmt.palletPrefix) + '" maxlength="12" autocomplete="off"></div>' +
+        '<div><label>ID da palete</label>' + sel('palletSep', o.fmt.palletSep) + '</div>' +
+        '<div><label>Prefixo da caixa</label><input type="text" data-act="fmt" data-f="boxPrefix" value="' + esc(o.fmt.boxPrefix) + '" maxlength="12" autocomplete="off"></div>' +
+        '<div><label>ID da caixa</label>' + sel('boxSep', o.fmt.boxSep) + '</div>' +
+        '<div class="fmtex"><label>No Compass fica</label><span class="fname" data-role="ex">' + exId(o.fmt.palletPrefix, o.fmt.palletSep, ex[1]) + ' · ' + exId(o.fmt.boxPrefix, o.fmt.boxSep, ex[3]) + '</span></div></div>' +
       '<label for="q' + o.id + '">Paletes (escreve para filtrar · Enter adiciona · aceita lista e intervalos: 245, 271, 300-310)</label>' +
       '<div class="combo"><input type="text" id="q' + o.id + '" data-act="q" role="combobox" aria-expanded="false" aria-controls="lb' + o.id + '" placeholder="Número da palete…" autocomplete="off" spellcheck="false" value="' + esc(o.q || '') + '"><div class="lb" id="lb' + o.id + '" role="listbox" hidden></div></div>' +
       (o.msg ? '<p class="hint" style="color:var(--warn);margin:6px 0 0">' + esc(o.msg) + '</p>' : '') +
@@ -253,7 +272,7 @@ h2{font-size:16px;margin:20px 0 10px;font-weight:600}
   }
 
   function download(o){
-    const rows = [].concat.apply([], selPallets(o).map(p => p.rows));
+    const rows = fmtRows(o, [].concat.apply([], selPallets(o).map(p => p.rows)));
     const buf = NNPallet.toBuffer(XLSX, rows);
     const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nameFor(o).name;
@@ -271,7 +290,7 @@ h2{font-size:16px;margin:20px 0 10px;font-weight:600}
     if (!outs.length && pool.size) newOut();
   }
   function newOut(){
-    const o = { id: ++seq, po: '', sel: [], msg: '', q: '', hi: 0 }; outs.push(o); renderCard(o);
+    const o = { id: ++seq, po: '', sel: [], msg: '', q: '', hi: 0, fmt: Object.assign({}, lastFmt) }; outs.push(o); renderCard(o);
     const el = document.getElementById('po' + o.id); if (el) { el.focus(); el.scrollIntoView({ block: 'center' }); }
   }
   const outOf = el => { const c = el.closest('.card'); return c && outs.find(x => String(x.id) === c.dataset.id); };
@@ -287,8 +306,18 @@ h2{font-size:16px;margin:20px 0 10px;font-weight:600}
   $('list').addEventListener('input', e => {
     const o = outOf(e.target); if (!o) return;
     if (e.target.dataset.act === 'po') { o.po = e.target.value; refreshState(); }
+    else if (e.target.dataset.act === 'fmt' && e.target.tagName === 'INPUT') setFmt(o, e.target);
     else if (e.target.dataset.act === 'q') { o.q = e.target.value; o.hi = 0; drawList(e.target.closest('.card'), o); }
   });
+  const SEPV = { no: '', sp: ' ', nb: '\u00a0', ld: 'lead', md: 'mid' };
+  function setFmt(o, el){
+    o.fmt[el.dataset.f] = el.tagName === 'SELECT' ? SEPV[el.value] : el.value;
+    lastFmt = Object.assign({}, o.fmt); try { localStorage.setItem('nnpallet.fmt', JSON.stringify(lastFmt)); } catch (e) {}
+    const card = el.closest('.card'), ps = selPallets(o), r0 = ps.length ? ps[0].rows[0] : [null, 251, null, 11389];
+    card.querySelector('[data-role=ex]').textContent = (o.fmt.palletPrefix.trim() + shown(o.fmt.palletSep) + r0[1]) + ' · ' + (o.fmt.boxPrefix.trim() + shown(o.fmt.boxSep) + r0[3]);
+    const tb = card.querySelector('tbody'); if (tb) { const rows = [].concat.apply([], ps.map(p => p.rows)), f = fmtRows(o, rows), pv = f.slice(0, 6).concat(f.length > 6 ? [f[f.length - 1]] : []); tb.innerHTML = pv.map(r => '<tr>' + r.map(v => '<td>' + esc(v) + '</td>').join('') + '</tr>').join(''); }
+  }
+  $('list').addEventListener('change', e => { if (e.target.dataset.act === 'fmt' && e.target.tagName === 'SELECT') { const o = outOf(e.target); if (o) setFmt(o, e.target); } });
   $('list').addEventListener('focusin', e => { if (e.target.dataset.act === 'q') { const o = outOf(e.target); drawList(e.target.closest('.card'), o); } });
   $('list').addEventListener('keydown', e => {
     if (e.target.dataset.act !== 'q') return;

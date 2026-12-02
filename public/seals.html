@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Selos da CBS</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="/progress.js"></script>
+<style>
+:root{--bg:#eef1f2;--surface:#fbfcfc;--ink:#14232b;--muted:#5d6e77;--line:#d5dcdf;--accent:#0f5c6e;--accent-ink:#fff;--zebra:#f4f7f8;--err:#a3261b;--err-bg:#fbe9e7;--ok:#17703a;--ok-bg:#e4f4ea;--warn:#8a5a00;--warn-bg:#fdf1d6;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1a1f;--surface:#15232a;--ink:#e3ecef;--muted:#8fa3ad;--line:#26373f;--accent:#4fb3c9;--accent-ink:#06222a;--zebra:#182830;--err:#ff9d92;--err-bg:#3a1b18;--ok:#7fd7a0;--ok-bg:#16301f;--warn:#f0c46a;--warn-bg:#3a2e12;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "IBM Plex Sans",system-ui,sans-serif;padding:0 0 40px}
+header{display:flex;flex-wrap:wrap;gap:12px 16px;align-items:center;padding:16px 20px;background:var(--surface);border-bottom:1px solid var(--line)}
+header a{color:var(--accent);text-decoration:none}
+h1{margin:0;font-size:20px;font-weight:600}
+main{max-width:1000px;margin:0 auto;padding:16px 20px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+label{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}
+textarea{width:100%;min-height:84px;padding:10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:13px "IBM Plex Mono",monospace;resize:vertical}
+.row{display:flex;gap:12px;align-items:center;margin-top:10px;flex-wrap:wrap}
+button{height:36px;padding:0 18px;border:1px solid var(--accent);border-radius:6px;background:var(--accent);color:var(--accent-ink);font:inherit;font-weight:500;cursor:pointer;white-space:nowrap}
+button.sec{background:var(--surface);color:var(--ink);border-color:var(--line)}
+button:disabled{opacity:.5}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.hint{color:var(--muted);font-size:12px}
+.err{background:var(--err-bg);color:var(--err);padding:10px 14px;border-radius:8px;margin-bottom:12px;word-break:break-word}
+.res{display:flex;gap:14px;align-items:flex-start;padding:14px 0;border-bottom:1px solid var(--line)}
+.res:last-child{border-bottom:0}
+.res>div{min-width:0;flex:1}
+.pill{flex:none;min-width:150px;text-align:center;padding:4px 10px;border-radius:99px;font-weight:600;font-size:13px}
+.pill.ok{background:var(--ok-bg);color:var(--ok)}
+.pill.warn{background:var(--warn-bg);color:var(--warn)}
+.pill.bad{background:var(--err-bg);color:var(--err)}
+.code{font:500 14px "IBM Plex Mono",monospace}
+.why{color:var(--muted);margin-top:2px}
+.seals{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px;margin-top:10px}
+.seal{border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:var(--zebra)}
+.seal .k{font-size:11px;color:var(--muted)}
+.seal .v{font:500 14px "IBM Plex Mono",monospace;word-break:break-all}
+.seal .v.scan{font-weight:400;font-size:13px;color:var(--muted)}
+details{margin-top:10px}summary{cursor:pointer;color:var(--muted);font-size:12px}
+.scroll{overflow:auto;border:1px solid var(--line);border-radius:6px;margin-top:6px}
+table{border-collapse:collapse;font:12px "IBM Plex Mono",monospace;min-width:100%}
+th,td{padding:4px 10px;text-align:left;white-space:nowrap;border-bottom:1px solid var(--line)}
+@media (max-width:640px){.res{flex-direction:column}.pill{min-width:0}}
+</style>
+</head>
+<body>
+<header><a href="/">← Início</a><h1>Selos da CBS</h1></header>
+<main>
+  <div class="panel">
+    <label for="codes">Lê a CBS (começa por 000801) — ou um selo, para saber a que CBS pertence. Um por linha.</label>
+    <textarea id="codes" placeholder="000801053915" spellcheck="false" autocomplete="off"></textarea>
+    <div class="row">
+      <button id="go">Ver selos</button>
+      <button class="sec" id="clr">Limpar</button>
+      <span class="hint">Uma CBS deve ter 2 selos. Até 200 códigos.</span>
+    </div>
+  </div>
+  <div id="msg" role="status" aria-live="polite"></div>
+  <div id="out"></div>
+</main>
+<script>
+(function(){
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const key = s => String(s == null ? '' : s).trim().toLowerCase();
+  const pick = (row, name) => { const k = Object.keys(row).find(k => k.toUpperCase() === name.toUpperCase()); return k === undefined ? undefined : row[k]; };
+  const has = v => v !== null && v !== undefined && v !== '';
+  const isCbs = c => /^000801/.test(c);
+  function fmt(v){
+    if (v === null || v === undefined) return '—';
+    if (typeof v === 'string') { const m = v.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})/); if (m) return m[3] + '-' + m[2] + '-' + m[1] + ' ' + m[4] + ':' + m[5] + ':' + m[6]; }
+    return String(v);
+  }
+  const SKIP = /^(Cbs|INVENTORYCONTAINERID|INVENTORYCONTAINERSEALID|CASHCENTERID|TRANSACTIONID|UPDATEDBY|CREATEDBY)$/i;
+
+  function card(code, rows){
+    // rows = linhas em que o codigo aparece como CBS, SEAL ou SCANNEDSEAL
+    const asCbs = rows.filter(r => key(pick(r, 'Cbs')) === key(code));
+    const asSeal = rows.filter(r => key(pick(r, 'SEAL')) === key(code) || key(pick(r, 'SCANNEDSEAL')) === key(code));
+    let cls, label, why = '', list = asCbs;
+    if (isCbs(code)) {
+      if (!asCbs.length) { cls = 'bad'; label = 'Sem selos'; why = 'Não há selos registados para esta CBS.'; }
+      else if (asCbs.length === 2) { cls = 'ok'; label = '2 selos'; }
+      else { cls = 'warn'; label = asCbs.length + (asCbs.length === 1 ? ' selo' : ' selos'); why = 'Esperados 2 selos.'; }
+    } else if (asSeal.length) {
+      list = asSeal;
+      cls = 'ok'; label = 'É um selo';
+      const cbs = Array.from(new Set(asSeal.map(r => pick(r, 'Cbs')))).join(', ');
+      why = 'Pertence à CBS ' + cbs + '.';
+    } else {
+      cls = 'bad'; label = 'Não é CBS';
+      why = 'Não começa por 000801 e também não é um selo conhecido.';
+    }
+    const seals = list.length ? '<div class="seals">' + list.map(r => {
+      const s = pick(r, 'SEAL'), sc = pick(r, 'SCANNEDSEAL');
+      return '<div class="seal"><div class="k">Selo</div><div class="v">' + esc(fmt(s)) + '</div>' +
+        (has(sc) && String(sc) !== String(s) ? '<div class="k" style="margin-top:4px">Selo lido</div><div class="v scan">' + esc(fmt(sc)) + '</div>' : '') +
+        (!isCbs(code) ? '<div class="k" style="margin-top:4px">CBS</div><div class="v scan">' + esc(fmt(pick(r, 'Cbs'))) + '</div>' : '') + '</div>';
+    }).join('') + '</div>' : '';
+    let det = '';
+    if (list.length) {
+      const cols = Object.keys(list[0]).filter(k => !SKIP.test(k) && list.some(r => has(r[k])));
+      det = '<details><summary>Todos os campos</summary><div class="scroll"><table><thead><tr>' + cols.map(c => '<th>' + esc(c) + '</th>').join('') + '</tr></thead><tbody>' +
+        list.map(r => '<tr>' + cols.map(c => '<td>' + esc(fmt(r[c])) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div></details>';
+    }
+    return '<div class="res"><span class="pill ' + cls + '">' + label + '</span><div><div class="code">' + esc(code) + '</div><div class="why">' + esc(why) + '</div>' + seals + det + '</div></div>';
+  }
+
+  async function go(){
+    const list = Array.from(new Set($('codes').value.split(/[\s,;]+/).map(s => s.trim()).filter(Boolean)));
+    if (!list.length) { $('msg').innerHTML = '<div class="err">Indica pelo menos uma CBS ou um selo.</div>'; return; }
+    $('msg').textContent = ''; $('go').disabled = true;
+    try {
+      const r = await Progress.fetch('/api/seals?codes=' + encodeURIComponent(list.join(',')));
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'Erro desconhecido');
+      const rows = (d.seals && d.seals.rows) || [];
+      $('out').innerHTML = '<div class="panel">' + d.codes.map(c => card(c, rows)).join('') + '</div>';
+    } catch (e) { $('out').innerHTML = ''; $('msg').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
+    finally { $('go').disabled = false; }
+  }
+  $('go').onclick = go;
+  $('clr').onclick = () => { $('codes').value = ''; $('out').innerHTML = ''; $('msg').textContent = ''; $('codes').focus(); };
+  $('codes').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) go(); });
+})();
+</script>
+</body>
+</html>

@@ -4,9 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Apagar depósito</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
+:root{--bg:#eef1f2;--surface:#fbfcfc;--ink:#14232b;--muted:#5d6e77;--line:#d5dcdf;--accent:#0f5c6e;--on-accent:#fff;--danger:#a3261b;--danger-bg:#fbe9e7;--ok:#17703a;--ok-bg:#e4f4ea;--zebra:#f4f7f8;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1a1f;--surface:#15232a;--ink:#e3ecef;--muted:#8fa3ad;--line:#26373f;--accent:#4fb3c9;--on-accent:#06222a;--danger:#ff9d92;--danger-bg:#3a1b18;--ok:#7fd7a0;--ok-bg:#16301f;--zebra:#182830;color-scheme:dark}}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 var(--font-sans);padding:20px 20px 60px}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 "IBM Plex Sans",system-ui,sans-serif;padding:20px 20px 60px}
 main{max-width:1000px;margin:0 auto}
 a.back{color:var(--accent);text-decoration:none}
 h1{margin:10px 0 14px;font-size:24px;letter-spacing:-.01em}
@@ -31,15 +34,14 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .tot strong{display:block;font-size:22px;color:var(--ink)}
 details{border-bottom:1px solid var(--line)}
 summary{display:flex;justify-content:space-between;gap:12px;padding:8px 4px;cursor:pointer}
-summary .n{font-family:var(--font-mono);color:var(--muted)}
+summary .n{font-family:"IBM Plex Mono",monospace;color:var(--muted)}
 summary .n.hot{color:var(--danger);font-weight:600}
 .scroll{overflow:auto;margin:0 0 10px;border:1px solid var(--line);border-radius:6px}
-table{border-collapse:collapse;font:12px var(--font-mono);width:max-content;min-width:100%}
+table{border-collapse:collapse;font:12px "IBM Plex Mono",monospace;width:max-content;min-width:100%}
 th,td{padding:4px 10px;text-align:left;white-space:nowrap;border-bottom:1px solid var(--line)}
 tbody tr:nth-child(even){background:var(--zebra)}
 #confirmBox{display:none;border-color:var(--danger)}
 </style>
-<link rel="stylesheet" href="/theme.css">
 <script src="/progress.js"></script>
 </head>
 <body>
