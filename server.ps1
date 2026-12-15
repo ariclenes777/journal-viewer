@@ -316,6 +316,117 @@ function Handle-InstallProc($ctx) {
   Send-Json $ctx '{"ok":true}'
 }
 
+# Le todos os result sets de um reader. Um set com uma so coluna 'StepMarker' da o nome ao passo seguinte.
+# Devolve o JSON dos sets (sem os [ ]), ate 100 linhas por set.
+function Read-StepSets($r) {
+  $sets = New-Object System.Text.StringBuilder
+  $nSets = 0
+  $label = ''
+  do {
+    if ($r.FieldCount -eq 1 -and $r.GetName(0) -eq 'StepMarker') {
+      while ($r.Read()) { $label = [string]$r.GetValue(0) }
+    } elseif ($r.FieldCount -gt 0) {
+      $n = $r.FieldCount
+      $names = New-Object 'string[]' $n
+      for ($i = 0; $i -lt $n; $i++) { $names[$i] = $r.GetName($i) }
+      $rows = New-Object System.Text.StringBuilder
+      $cnt = 0
+      while ($r.Read()) {
+        $cnt++
+        if ($cnt -le 100) {
+          if ($cnt -gt 1) { [void]$rows.Append(',') }
+          [void]$rows.Append('{')
+          for ($i = 0; $i -lt $n; $i++) {
+            if ($i -gt 0) { [void]$rows.Append(',') }
+            [void]$rows.Append((JStr $names[$i])); [void]$rows.Append(':'); [void]$rows.Append((JVal $r.GetValue($i)))
+          }
+          [void]$rows.Append('}')
+        }
+      }
+      if ($nSets -gt 0) { [void]$sets.Append(',') }
+      [void]$sets.Append('{"step":' + (JStr $label) + ',"count":' + $cnt + ',"columns":[' + (($names | ForEach-Object { JStr $_ }) -join ',') + '],"rows":[' + $rows.ToString() + ']}')
+      $nSets++
+    }
+  } while ($r.NextResult())
+  return $sets.ToString()
+}
+
+# Configuracoes depois do restore diario na VM. Dados em postrestore.json (fora do Git):
+#   { "host": "WIN-4AO6NDOC465", "boUser": "Administrator", "boPassword": "..." }
+function Handle-PostRestore($ctx) {
+  $sr = New-Object IO.StreamReader($ctx.Request.InputStream, [Text.Encoding]::UTF8)
+  $raw = $sr.ReadToEnd()
+  $body = if ($raw) { $raw | ConvertFrom-Json } else { $null }
+  $commit = ($null -ne $body -and $body.mode -eq 'commit')
+
+  $prFile = Join-Path $root 'postrestore.json'
+  if (-not (Test-Path $prFile)) { Send-Error $ctx 'Falta o ficheiro postrestore.json na pasta da aplicacao (copia postrestore.example.json e preenche a password do BO).' 400; return }
+  $pr = Get-Content $prFile -Raw -Encoding UTF8 | ConvertFrom-Json
+  $prHost = ([string]$pr.host).Trim()
+  if (-not $prHost) { $prHost = ([string]$cfg.server).Split('\')[0].Split(',')[0].Trim() }
+  $boUser = ([string]$pr.boUser).Trim()
+  if (-not $boUser) { $boUser = 'Administrator' }
+  $boPassword = [string]$pr.boPassword
+  if ($prHost -notmatch '^[A-Za-z0-9._-]{1,100}$') { Send-Error $ctx 'O "host" em postrestore.json e invalido.' 400; return }
+  if (-not $boPassword) { Send-Error $ctx 'Falta a "boPassword" em postrestore.json.' 400; return }
+
+  $simKey = 'postrestore|' + $prHost
+  if ($commit) {
+    $t = $script:sim[$simKey]
+    if (-not $t -or ((Get-Date) - $t).TotalMinutes -gt 30) { Send-Error $ctx 'Faz primeiro uma simulacao (valida 30 minutos).' 400; return }
+  }
+
+  $sql = Get-Content (Join-Path $root 'sql\post_restore.sql') -Raw -Encoding UTF8
+  $procState = ''
+  $setsJson = ''
+  $conn = New-Object System.Data.SqlClient.SqlConnection $cs.ConnectionString
+  try {
+    $conn.Open()
+    $chk = $conn.CreateCommand()
+    $chk.CommandText = "SELECT OBJECT_ID(N'dbo.usp_search_messages', N'P')"
+    $o = $chk.ExecuteScalar()
+    $procExists = ($null -ne $o -and $o -isnot [DBNull])
+
+    $cmd = $conn.CreateCommand()
+    $cmd.CommandTimeout = 120
+    $cmd.CommandText = $sql
+    $p = $cmd.Parameters.Add('@host', [System.Data.SqlDbType]::NVarChar, 100); $p.Value = $prHost
+    $p = $cmd.Parameters.Add('@boUser', [System.Data.SqlDbType]::NVarChar, 100); $p.Value = $boUser
+    $p = $cmd.Parameters.Add('@boPassword', [System.Data.SqlDbType]::NVarChar, 200); $p.Value = $boPassword
+    $p = $cmd.Parameters.Add('@commit', [System.Data.SqlDbType]::Bit); $p.Value = $commit
+    try {
+      $r = $cmd.ExecuteReader()
+      try { $setsJson = Read-StepSets $r } finally { $r.Close() }
+    } catch {
+      $m = $_.Exception.Message
+      if ($_.Exception.InnerException) { $m = $_.Exception.InnerException.Message }
+      Send-Error $ctx $m 400; return
+    }
+
+    # So chega aqui se o servidor for a VM configurada (o SQL bloqueia antes de alterar).
+    if ($procExists) { $procState = 'Ja existe. Nao foi alterado.' }
+    elseif ($commit) {
+      $ps = Get-Content (Join-Path $root 'sql\usp_search_messages.sql') -Raw -Encoding UTF8
+      $ic = $conn.CreateCommand()
+      $ic.CommandText = $ps
+      [void]$ic.ExecuteNonQuery()
+      $procState = 'Instalado agora.'
+    }
+    else { $procState = 'Nao existe. Sera instalado ao aplicar.' }
+  } finally { $conn.Close() }
+
+  if (-not $commit) { $script:sim[$simKey] = Get-Date } else { $script:sim.Remove($simKey) }
+  $logDir = Join-Path $root 'logs'
+  if (-not (Test-Path $logDir)) { New-Item -ItemType Directory -Path $logDir | Out-Null }
+  $mode = 'POSTRESTORE-' + $(if ($commit) { 'COMMIT' } else { 'SIMULACAO' })
+  Add-Content (Join-Path $logDir 'delete-audit.log') ("{0:yyyy-MM-dd HH:mm:ss} | {1}\{2} | {3} | {4}" -f (Get-Date), $env:USERDOMAIN, $env:USERNAME, $mode, $prHost)
+
+  $procSet = '{"step":"0. PROCEDIMENTO usp_search_messages","count":1,"columns":["ESTADO"],"rows":[{"ESTADO":' + (JStr $procState) + '}]}'
+  $all = $procSet + $(if ($setsJson) { ',' + $setsJson } else { '' })
+  $cm = if ($commit) { 'true' } else { 'false' }
+  Send-Json $ctx ('{"host":' + (JStr $prHost) + ',"committed":' + $cm + ',"sets":[' + $all + ']}')
+}
+
 function Run-DashSql([string]$file, $d1, $d2) {
   # corre um ficheiro sql do dashboard e devolve {"sets":[...]} ou {"error":"..."} - uma falha nao derruba as outras seccoes
   try {
@@ -419,8 +530,8 @@ function Handle-Seals($ctx) {
 $script:sessions = @{}
 $script:authFails = 0
 $script:authLockUntil = [datetime]::MinValue
-$script:protPages = @('/delete', '/unallocate', '/fixid')
-$script:protApis  = @('/api/delete', '/api/unallocate', '/api/fixid', '/api/messages/install')
+$script:protPages = @('/delete', '/unallocate', '/fixid', '/postrestore')
+$script:protApis  = @('/api/delete', '/api/unallocate', '/api/fixid', '/api/messages/install', '/api/postrestore')
 
 function Write-AuthLog([string]$what) {
   $logDir = Join-Path $root 'logs'
@@ -617,6 +728,8 @@ while ($listener.IsListening) {
     elseif ($path -eq '/api/delete' -and $ctx.Request.HttpMethod -eq 'POST') { Handle-Destructive $ctx 'deposit' }
     elseif ($path -eq '/fixid') { Send-File $ctx 'public\fix_ids.html' }
     elseif ($path -eq '/api/fixid' -and $ctx.Request.HttpMethod -eq 'POST') { Handle-Destructive $ctx 'fixid' }
+    elseif ($path -eq '/postrestore') { Send-File $ctx 'public\postrestore.html' }
+    elseif ($path -eq '/api/postrestore' -and $ctx.Request.HttpMethod -eq 'POST') { Handle-PostRestore $ctx }
     elseif ($path -eq '/unallocate') { Send-File $ctx 'public\unallocate.html' }
     elseif ($path -eq '/api/unallocate' -and $ctx.Request.HttpMethod -eq 'POST') { Handle-Destructive $ctx 'unallocate' }
     elseif ($path -eq '/tracking') { Send-File $ctx 'public\tracking.html' }

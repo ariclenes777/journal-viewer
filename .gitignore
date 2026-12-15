@@ -3,4 +3,4 @@ auth.json
 *.bak-*
 logs/
 sql/investigacao_*.sql
-node_modules/
+node_modules/postrestore.json
