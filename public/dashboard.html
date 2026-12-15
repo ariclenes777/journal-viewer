@@ -154,14 +154,14 @@ svg text{fill:var(--muted);font-size:10px}
     else {
       const s = (rowsOf(a.seals, 0)[0]) || {}, bad = Number(s.CbsComErro || 0), nc = Number(s.CbsNaoConsecutivos || 0);
       const cls = bad > 0 ? 'bad' : (nc > 0 ? 'warn' : 'ok');
-      const detail = bad + nc === 0 ? 'Todas as ' + fmtN(s.CbsComSelos) + ' CBS com 2 selos válidos e consecutivos' :
-        [bad ? '<b>' + fmtN(bad) + '</b> com erro grave' : '', nc ? '<b>' + fmtN(nc) + '</b> com selos não consecutivos' : ''].filter(Boolean).join(' · ');
+      const detail = bad === 0 ? 'Todos os selos das ' + fmtN(s.CbsComSelos) + ' CBS têm 16 dígitos' :
+        [s.PorCaraterEspecial ? '<b>' + fmtN(s.PorCaraterEspecial) + '</b> com caráter especial' : '', s.PorMenosDe16 ? '<b>' + fmtN(s.PorMenosDe16) + '</b> com menos de 16 dígitos' : '', s.PorMaisDe16 ? '<b>' + fmtN(s.PorMaisDe16) + '</b> com mais de 16 dígitos' : ''].filter(Boolean).join(' · ');
       h += tile(cls, 'CBS com selos errados', fmtN(bad + nc), detail + (s.CbsSemSelos ? '<br>' + fmtN(s.CbsSemSelos) + ' CBS sem selos registados' : ''),
         '<span class="status">' + (bad + nc === 0 ? 'SEM ERROS' : (bad ? 'VERIFICAR' : 'REVER')) + '</span>');
       const list = rowsOf(a.seals, 1);
       if (list.length) det += '<details open><summary>CBS com selos errados (' + fmtN(list.length) + (list.length >= 300 ? '+, mostradas as primeiras 300' : '') + ')</summary><div class="panel scroll"><table><thead><tr><th>CBS</th><th>Selo 1</th><th>Selo 2</th><th>Nº selos</th><th>Problema</th></tr></thead><tbody>' +
         list.map(r => '<tr><td class="m">' + esc(r.Cbs) + '</td><td class="m">' + esc(r.Selo1) + '</td><td class="m">' + esc(r.Selo2) + '</td><td class="n">' + esc(r.NumSelos) + '</td><td style="color:' + (r.Grave ? 'var(--err)' : 'var(--warn)') + '">' + esc(r.Problema) + '</td></tr>').join('') + '</tbody></table></div>' +
-        '<p class="hint">Regra: 2 selos de 16 dígitos, consecutivos, selo lido = selo, sem repetição noutra CBS. Para ver os selos de uma CBS, usa "Selos da CBS".</p></details>';
+        '<p class="hint">Regra: cada selo tem de ter exatamente 16 dígitos, sem carateres especiais (ex.: ~). Para ver os selos de uma CBS, usa "Selos da CBS".</p></details>';
     }
     $('alerts').innerHTML = h; $('alertDetails').innerHTML = det;
   }

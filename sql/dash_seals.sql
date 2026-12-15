@@ -1,6 +1,6 @@
 ﻿/* Dashboard: CBS (barcode 000801...) com selos errados.
-   Regra: cada CBS tem EXATAMENTE 2 selos; cada selo tem 16 digitos (ex.: 0000000000078157); os dois sao consecutivos (78157 e 78158);
-   o selo lido (SCANNEDSEAL) coincide com o selo (SEAL); nenhum selo aparece em duas CBS.
+   Regra: um selo esta errado se tiver um caracter que nao e digito (ex.: ~) ou nao tiver exatamente 16 digitos
+   (ex. certo: 0000000000078157). Verifica o SEAL e o SCANNEDSEAL (quando preenchido).
    Fonte: INVENTORYCONTAINERSEAL ligada a INVENTORYCONTAINER (CONTAINERBARCODE) por INVENTORYCONTAINERID. Sem parametros. */
 SET NOCOUNT ON;
 SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;
@@ -30,49 +30,45 @@ JOIN INVENTORYCONTAINER ic ON ic.INVENTORYCONTAINERID = s.INVENTORYCONTAINERID'
 WHERE ic.CONTAINERBARCODE LIKE ''000801%'';';
 EXEC sp_executesql @sql;
 
-;WITH dupSeal AS (SELECT Seal FROM #s GROUP BY Seal HAVING COUNT(DISTINCT Cbs) > 1),
-per AS
+;WITH v AS
 (
-    SELECT s.Cbs,
-           COUNT(*) AS NumSelos,
-           MIN(s.Seal) AS Selo1,
-           MAX(s.Seal) AS Selo2,
-           SUM(CASE WHEN s.Seal LIKE REPLICATE('[0-9]', 16) THEN 0 ELSE 1 END) AS FormatoErrado,
-           SUM(CASE WHEN s.Scanned IS NOT NULL AND s.Scanned <> s.Seal THEN 1 ELSE 0 END) AS LidoDiferente,
-           SUM(CASE WHEN s.Seal IN (SELECT Seal FROM dupSeal) THEN 1 ELSE 0 END) AS Repetido
-    FROM #s s
-    GROUP BY s.Cbs
+    SELECT Cbs, RTRIM(Seal) AS Valor FROM #s WHERE Seal IS NOT NULL
+    UNION
+    SELECT Cbs, RTRIM(Scanned) FROM #s WHERE Scanned IS NOT NULL
 ),
-flag AS
+badVal AS
 (
-    SELECT p.*,
-           CASE WHEN p.NumSelos = 2 AND p.FormatoErrado = 0
-                 AND ABS(CAST(p.Selo1 AS decimal(20,0)) - CAST(p.Selo2 AS decimal(20,0))) <> 1 THEN 1 ELSE 0 END AS NaoConsecutivos
-    FROM per p
+    SELECT Cbs, Valor,
+           CASE WHEN Valor LIKE '%[^0-9]%' THEN N'Caráter especial'
+                WHEN LEN(Valor) < 16 THEN N'Menos de 16 dígitos'
+                ELSE N'Mais de 16 dígitos' END AS Problema
+    FROM v
+    WHERE Valor NOT LIKE REPLICATE('[0-9]', 16)
 )
-SELECT *
-INTO #bad
-FROM flag
-WHERE NumSelos <> 2 OR FormatoErrado > 0 OR LidoDiferente > 0 OR Repetido > 0 OR NaoConsecutivos = 1;
+SELECT DISTINCT Cbs, Problema INTO #prob FROM badVal;
 
--- 1. resumo
+SELECT p.Cbs,
+       COUNT(s.Seal) AS NumSelos,
+       MIN(s.Seal) AS Selo1,
+       MAX(s.Seal) AS Selo2
+INTO #bad
+FROM (SELECT DISTINCT Cbs FROM #prob) p
+LEFT JOIN #s s ON s.Cbs = p.Cbs
+GROUP BY p.Cbs;
+
+-- 1. resumo (CbsNaoConsecutivos mantido a 0 para a pagina)
 SELECT (SELECT COUNT(*) FROM #cbs) AS CbsTotal,
        (SELECT COUNT(DISTINCT Cbs) FROM #s) AS CbsComSelos,
        (SELECT COUNT(*) FROM #cbs c WHERE NOT EXISTS (SELECT 1 FROM #s s WHERE s.Cbs = c.Cbs)) AS CbsSemSelos,
-       (SELECT COUNT(*) FROM #bad WHERE NumSelos <> 2 OR FormatoErrado > 0 OR LidoDiferente > 0 OR Repetido > 0) AS CbsComErro,
-       (SELECT COUNT(*) FROM #bad WHERE NaoConsecutivos = 1) AS CbsNaoConsecutivos,
-       (SELECT COUNT(*) FROM #bad WHERE NumSelos <> 2) AS PorNumeroDeSelos,
-       (SELECT COUNT(*) FROM #bad WHERE FormatoErrado > 0) AS PorFormato,
-       (SELECT COUNT(*) FROM #bad WHERE LidoDiferente > 0) AS PorSeloLidoDiferente,
-       (SELECT COUNT(*) FROM #bad WHERE Repetido > 0) AS PorSeloRepetido;
+       (SELECT COUNT(*) FROM #bad) AS CbsComErro,
+       0 AS CbsNaoConsecutivos,
+       (SELECT COUNT(DISTINCT Cbs) FROM #prob WHERE Problema = N'Caráter especial') AS PorCaraterEspecial,
+       (SELECT COUNT(DISTINCT Cbs) FROM #prob WHERE Problema = N'Menos de 16 dígitos') AS PorMenosDe16,
+       (SELECT COUNT(DISTINCT Cbs) FROM #prob WHERE Problema = N'Mais de 16 dígitos') AS PorMaisDe16;
 
 -- 2. lista (primeiras 300)
-SELECT TOP 300 Cbs, NumSelos, Selo1, Selo2,
-       CONCAT(CASE WHEN NumSelos <> 2 THEN 'Nº de selos = ' + CAST(NumSelos AS varchar(10)) + '; ' ELSE '' END,
-              CASE WHEN FormatoErrado > 0 THEN 'Formato inválido; ' ELSE '' END,
-              CASE WHEN LidoDiferente > 0 THEN 'Selo lido ≠ selo; ' ELSE '' END,
-              CASE WHEN Repetido > 0 THEN 'Selo repetido noutra CBS; ' ELSE '' END,
-              CASE WHEN NaoConsecutivos = 1 THEN 'Selos não consecutivos; ' ELSE '' END) AS Problema,
-       CASE WHEN NumSelos <> 2 OR FormatoErrado > 0 OR LidoDiferente > 0 OR Repetido > 0 THEN 1 ELSE 0 END AS Grave
-FROM #bad
-ORDER BY Grave DESC, Cbs;
+SELECT TOP 300 b.Cbs, b.NumSelos, b.Selo1, b.Selo2,
+       (SELECT STRING_AGG(p.Problema, N'; ') FROM #prob p WHERE p.Cbs = b.Cbs) AS Problema,
+       1 AS Grave
+FROM #bad b
+ORDER BY b.Cbs;
