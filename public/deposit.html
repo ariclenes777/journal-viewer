@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Reconciliação de depósito</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="/progress.js"></script>
+<style>
+:root{--bg:#eef1f2;--surface:#fbfcfc;--ink:#14232b;--muted:#5d6e77;--line:#d5dcdf;--accent:#0f5c6e;--accent-ink:#fff;--zebra:#f4f7f8;--err:#a3261b;--err-bg:#fbe9e7;--ok:#17703a;--ok-bg:#e4f4ea;--warn:#8a5a00;--warn-bg:#fdf1d6;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1a1f;--surface:#15232a;--ink:#e3ecef;--muted:#8fa3ad;--line:#26373f;--accent:#4fb3c9;--accent-ink:#06222a;--zebra:#182830;--err:#ff9d92;--err-bg:#3a1b18;--ok:#7fd7a0;--ok-bg:#16301f;--warn:#f0c46a;--warn-bg:#3a2e12;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "IBM Plex Sans",system-ui,sans-serif;padding:0 0 40px}
+header{display:flex;flex-wrap:wrap;gap:12px 16px;align-items:center;padding:16px 20px;background:var(--surface);border-bottom:1px solid var(--line)}
+header a{color:var(--accent);text-decoration:none}
+h1{margin:0;font-size:20px;font-weight:600}
+main{max-width:1200px;margin:0 auto;padding:16px 20px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+label{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}
+input[type=text],input[type=search]{height:36px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:14px "IBM Plex Mono",monospace}
+#ref{width:220px}
+.row{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap}
+button{height:36px;padding:0 18px;border:1px solid var(--accent);border-radius:6px;background:var(--accent);color:var(--accent-ink);font:inherit;font-weight:500;cursor:pointer}
+button.sec{background:var(--surface);color:var(--ink);border-color:var(--line)}
+button.chip{height:30px;padding:0 12px;border-radius:99px;background:var(--surface);color:var(--ink);border-color:var(--line);font-size:13px}
+button.chip.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+button:disabled{opacity:.5}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.hint{color:var(--muted);font-size:12px}
+.err{background:var(--err-bg);color:var(--err);padding:10px 14px;border-radius:8px;margin-bottom:12px}
+.note{background:var(--warn-bg);color:var(--warn);padding:10px 14px;border-radius:8px;margin-bottom:12px;font-size:13px}
+.facts{display:flex;flex-wrap:wrap;gap:8px 28px}
+.f .k{font-size:12px;color:var(--muted)}
+.f .v{font:14px "IBM Plex Mono",monospace;font-weight:500}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px;margin-top:14px}
+.tile{border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--bg)}
+.tile .n{font:600 24px "IBM Plex Sans",sans-serif;font-variant-numeric:tabular-nums}
+.tile .l{font-size:12px;color:var(--muted)}
+.tile.bad .n{color:var(--err)} .tile.good .n{color:var(--ok)} .tile.mid .n{color:var(--warn)}
+h2{font-size:13px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin:22px 0 8px}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
+.bar .grow{flex:1}
+.scroll{overflow:auto;border:1px solid var(--line);border-radius:6px;background:var(--surface);max-height:70vh}
+table{border-collapse:collapse;width:max-content;min-width:100%;font:12px "IBM Plex Mono",monospace}
+th,td{padding:6px 10px;text-align:left;white-space:nowrap;border-bottom:1px solid var(--line);vertical-align:top}
+td.multi{white-space:pre-line}
+th{background:var(--surface);position:sticky;top:0;font-family:"IBM Plex Sans",sans-serif;font-weight:600}
+tbody tr:nth-child(even){background:var(--zebra)}
+.pill{display:inline-block;padding:1px 8px;border-radius:99px;font-weight:600;font-size:11px;font-family:"IBM Plex Sans",sans-serif}
+.pill.good{background:var(--ok-bg);color:var(--ok)} .pill.bad{background:var(--err-bg);color:var(--err)} .pill.mid{background:var(--warn-bg);color:var(--warn)}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.empty{color:var(--muted);padding:10px}
+</style>
+</head>
+<body>
+<header><a href="/">← Início</a><h1>Reconciliação de depósito</h1></header>
+<main>
+  <div class="panel">
+    <div class="row">
+      <div><label for="ref">Referência do depósito ou ID</label><input type="text" id="ref" placeholder="00004145D" spellcheck="false" autocomplete="off"></div>
+      <button id="go">Consultar</button>
+      <span class="hint">Mostra as caixas e os sacos notificados, o que foi recebido, o que não foi e a denominação declarada. Só leitura.</span>
+    </div>
+  </div>
+  <div id="msg" role="status" aria-live="polite"></div>
+  <div id="out"></div>
+</main>
+<script>
+(function(){
+  /* Nomes dos estados (CONTAINERSTATUS). Preencher quando se souber o significado de cada codigo, ex.: { '2': 'Aceite', '5': 'Rejeitado' } */
+  const STATUS_NAMES = { '-1': 'Invalidado' };
+
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const key = s => String(s == null ? '' : s).trim().toLowerCase();
+  const has = v => v !== null && v !== undefined && String(v).trim() !== '';
+  const pick = (r, name) => { if (!r) return undefined; const k = Object.keys(r).find(c => c.toLowerCase() === name.toLowerCase()); return k === undefined ? undefined : r[k]; };
+  const pickRe = (r, re) => { if (!r) return undefined; const k = Object.keys(r).find(c => re.test(c) && has(r[c])); return k === undefined ? undefined : r[k]; };
+  const nf = new Intl.NumberFormat('pt-PT');
+  function fmt(v){
+    if (!has(v)) return '—';
+    if (typeof v === 'string') {
+      const m = v.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})/);
+      if (m) return m[3] + '-' + m[2] + '-' + m[1] + ' ' + m[4] + ':' + m[5] + ':' + m[6];
+    }
+    return String(v);
+  }
+  const statusName = c => has(c) ? (STATUS_NAMES[String(c)] ? String(c) + ' · ' + STATUS_NAMES[String(c)] : String(c)) : '—';
+
+  let state = null, filter = 'all', search = '';
+
+  // Uma linha (rececao ou denominacao) pertence a este deposito se tiver o DEPOSITID ou a referencia do deposito em alguma coluna
+  function belongs(row, dep){
+    return Object.keys(row).some(k => {
+      const v = row[k]; if (!has(v)) return false;
+      if (/^DEPOSITID$/i.test(k)) return String(v) === String(dep.id);
+      return key(v) === key(dep.ref);
+    });
+  }
+  function hasDepositColumn(rows){ return rows.length && Object.keys(rows[0]).some(k => /^DEPOSITID$/i.test(k)); }
+
+  function denomOf(rows){
+    return rows.map(r => {
+      const cols = Object.keys(r).filter(k => /^DENOMIN/i.test(k) && has(r[k]));
+      const col = cols.find(k => isNaN(Number(r[k]))) || cols[0];
+      const label = col ? String(r[col]) : (has(pickRe(r, /CATEGORYNAME/i)) ? String(pickRe(r, /CATEGORYNAME/i)) : '?');
+      const q = pick(r, 'QUANTITY') ?? pick(r, 'QTY');
+      const v = pickRe(r, /^(VALUE|AMOUNT|TOTALVALUE|TOTALAMOUNT)$/i);
+      return { label, qty: has(q) ? Number(q) : null, value: has(v) ? Number(v) : null };
+    });
+  }
+  // Junta linhas identicas (mesma denominacao, quantidade e valor) numa so, com o numero de vezes que aparece na TXNCATEGORYITEM
+  function dedupeDenom(ds){
+    const map = new Map();
+    ds.forEach(d => {
+      const k = d.label + '|' + d.qty + '|' + d.value;
+      if (map.has(k)) map.get(k).n++; else map.set(k, { ...d, n: 1 });
+    });
+    return [...map.values()];
+  }
+  const denomText = ds => {
+    const u = dedupeDenom(ds);
+    return u.length ? u.map(d => d.label + (d.qty !== null ? ' × ' + nf.format(d.qty) : '') + (d.value !== null ? ' = ' + nf.format(d.value) : '') + (d.n > 1 ? '  (×' + d.n + ' linhas na tabela)' : '')).join('\n') : '—';
+  };
+
+  function build(d){
+    const depRow = d.deposit.rows[0];
+    const dep = { id: pick(depRow, 'DEPOSITID'), ref: pick(depRow, 'DEPOSITREFERENCE') };
+    const recAll = d.receiving.rows, txAll = d.txncat.rows;
+    const txByDepCol = hasDepositColumn(txAll), recByDepCol = hasDepositColumn(recAll);
+
+    function receptionFor(code){
+      const rows = recAll.filter(r => key(pick(r, 'CONTAINERNUMBER')) === key(code));
+      const mine = rows.filter(r => belongs(r, dep));
+      if (mine.length) return { st: 'ok', label: 'Recebida', row: mine[mine.length - 1] };
+      if (rows.length) return { st: 'doubt', label: 'Receção noutro depósito?', row: rows[rows.length - 1] };
+      return { st: 'none', label: 'Sem receção', row: null };
+    }
+    function denomsFor(code){
+      const rows = txAll.filter(r => key(pick(r, 'CONTAINERBARCODE')) === key(code));
+      const mine = txByDepCol ? rows.filter(r => belongs(r, dep)) : rows;
+      return { list: denomOf(mine), unsure: !txByDepCol && rows.length > 0 };
+    }
+
+    const boxes = d.containers.rows.map(c => {
+      const code = pick(c, 'CONTAINERNUMBER');
+      const rec = receptionFor(code), den = denomsFor(code);
+      return { code, id: pick(c, 'DEPOSITCONTAINERID'), status: pick(c, 'CONTAINERSTATUS'), rec, den };
+    });
+    const boxById = {}; boxes.forEach(b => { if (has(b.id)) boxById[String(b.id)] = b.code; });
+    const bags = d.units.rows.map(u => {
+      const code = pick(u, 'CONTAINERNUMBER');
+      const parentId = pickRe(u, /^(DEPOSITCONTAINERID|PARENT.*ID)$/i);
+      const parent = has(parentId) ? (boxById[String(parentId)] || ('ID ' + parentId)) : (pickRe(u, /PARENT.*(NUMBER|BARCODE)/i));
+      let rec = receptionFor(code);
+      if (rec.st === 'none') rec = { st: 'na', label: '—', row: null };   // os sacos normalmente nao tem rececao propria (entram dentro da CBS)
+      return { code, parent, status: pick(u, 'CONTAINERSTATUS'), inv: Number(pick(u, 'InInventory')) === 1, rec, den: denomsFor(code) };
+    });
+    return { dep, depRow, boxes, bags, txUnsure: !txByDepCol && txAll.length > 0, recByDepCol };
+  }
+
+  function render(){
+    const s = state, out = [];
+    const st = (f, l, n) => '<div class="tile ' + f + '"><div class="n">' + nf.format(n) + '</div><div class="l">' + esc(l) + '</div></div>';
+    const cnt = (a, p) => a.filter(p).length;
+    out.push('<div class="panel"><div class="facts">' +
+      [['Depósito', s.dep.ref], ['DEPOSITID', s.dep.id], ['Estado do depósito', pick(s.depRow, 'DEPOSITSTATUS')], ['Criado em', fmt(pick(s.depRow, 'CREATEDDATETIME'))]]
+        .filter(x => has(x[1])).map(x => '<div class="f"><div class="k">' + esc(x[0]) + '</div><div class="v">' + esc(x[1]) + '</div></div>').join('') + '</div>' +
+      '<div class="tiles">' +
+        st('', 'Caixas notificadas', s.boxes.length) +
+        st('good', 'Caixas recebidas', cnt(s.boxes, b => b.rec.st === 'ok')) +
+        st('bad', 'Caixas sem receção', cnt(s.boxes, b => b.rec.st === 'none')) +
+        st('mid', 'Receção duvidosa', cnt(s.boxes, b => b.rec.st === 'doubt')) +
+        st('', 'Sacos notificados', s.bags.length) +
+        st('bad', 'Sacos fora do inventário', cnt(s.bags, b => !b.inv)) +
+      '</div></div>');
+
+    const notes = [];
+    if (s.txUnsure) notes.push('A tabela TXNCATEGORYITEM não tem coluna DEPOSITID. As denominações estão ligadas só pelo número da caixa ou do saco e podem incluir linhas de outros depósitos, porque as CBS são reutilizadas.');
+    if (!s.boxes.some(b => b.rec.st === 'ok') && s.boxes.some(b => b.rec.st === 'doubt')) notes.push('Nenhuma receção foi associada a este depósito, mas existem receções destas caixas. A ligação entre a RECEIVINGCONTAINER e o depósito pode precisar de ajuste.');
+    if (notes.length) out.push(notes.map(n => '<div class="note">' + esc(n) + '</div>').join(''));
+
+    // estados
+    const byStatus = {};
+    s.boxes.forEach(b => { const k = has(b.status) ? String(b.status) : '—'; byStatus[k] = (byStatus[k] || 0) + 1; });
+    out.push('<h2>Caixas por estado (CONTAINERSTATUS)</h2><div class="bar">' +
+      Object.keys(byStatus).sort().map(k => '<span class="pill mid">' + esc(statusName(k)) + ': ' + nf.format(byStatus[k]) + '</span>').join(' ') + '</div>');
+
+    // totais por denominacao (caixas + sacos)
+    const tot = {};
+    s.boxes.concat(s.bags).forEach(x => dedupeDenom(x.den.list).forEach(dn => {
+      const t = tot[dn.label] || (tot[dn.label] = { qty: 0, value: 0, rows: 0, noRec: 0, hasQ: false, hasV: false });
+      t.rows++; if (dn.qty !== null) { t.qty += dn.qty; t.hasQ = true; } if (dn.value !== null) { t.value += dn.value; t.hasV = true; }
+      if (x.rec.st !== 'ok') t.noRec++;
+    }));
+    const tk = Object.keys(tot).sort();
+    out.push('<h2>Denominações declaradas</h2>' + (tk.length ?
+      '<div class="scroll"><table><thead><tr><th>Denominação</th><th class="num">Linhas</th><th class="num">Quantidade</th><th class="num">Valor</th><th class="num">Linhas sem receção</th></tr></thead><tbody>' +
+      tk.map(k => { const t = tot[k]; return '<tr><td>' + esc(k) + '</td><td class="num">' + nf.format(t.rows) + '</td><td class="num">' + (t.hasQ ? nf.format(t.qty) : '—') + '</td><td class="num">' + (t.hasV ? nf.format(t.value) : '—') + '</td><td class="num">' + nf.format(t.noRec) + '</td></tr>'; }).join('') +
+      '</tbody></table></div>' : '<div class="panel empty">Sem denominações registadas na TXNCATEGORYITEM para este depósito.</div>'));
+
+    // filtros
+    out.push('<h2>Detalhe</h2><div class="bar">' +
+      [['all', 'Todas'], ['none', 'Sem receção'], ['doubt', 'Receção duvidosa'], ['ok', 'Recebidas'], ['noinv', 'Sacos fora do inventário']]
+        .map(f => '<button class="chip' + (filter === f[0] ? ' on' : '') + '" data-f="' + f[0] + '">' + esc(f[1]) + '</button>').join('') +
+      '<span class="grow"></span><input type="search" id="q" placeholder="Procurar código" value="' + esc(search) + '"> <button class="sec" id="csv">Exportar CSV</button></div>');
+
+    const match = x => (!search || key(x.code).includes(key(search)) || key(x.parent).includes(key(search)));
+    const pass = (x, isBag) => {
+      if (filter === 'noinv') return isBag && !x.inv;
+      if (filter === 'all') return true;
+      return x.rec.st === filter;
+    };
+    const recCell = r => r.st === 'na' ? '—' : '<span class="pill ' + (r.st === 'ok' ? 'good' : r.st === 'none' ? 'bad' : 'mid') + '">' + esc(r.label) + '</span>';
+    const boxes = s.boxes.filter(b => pass(b, false) && match(b));
+    const bags = s.bags.filter(b => pass(b, true) && match(b));
+    state.visible = { boxes, bags };
+
+    out.push('<h2>Caixas (' + boxes.length + ')</h2>' + (boxes.length ?
+      '<div class="scroll"><table><thead><tr><th>Caixa</th><th>Estado</th><th>Receção</th><th>Recebida por</th><th>Denominação</th></tr></thead><tbody>' +
+      boxes.map(b => '<tr><td>' + esc(b.code) + '</td><td>' + esc(statusName(b.status)) + '</td><td>' + recCell(b.rec) + '</td><td>' + esc(fmt(pick(b.rec.row, 'OPERATORID'))) + '</td><td class="multi">' + esc(denomText(b.den.list)) + '</td></tr>').join('') +
+      '</tbody></table></div>' : '<div class="panel empty">Nenhuma caixa com este filtro.</div>'));
+
+    out.push('<h2>Sacos notificados (' + bags.length + ')</h2>' + (bags.length ?
+      '<div class="scroll"><table><thead><tr><th>Saco</th><th>Caixa</th><th>Estado</th><th>Receção</th><th>Inventário</th><th>Denominação</th></tr></thead><tbody>' +
+      bags.map(b => '<tr><td>' + esc(b.code) + '</td><td>' + esc(fmt(b.parent)) + '</td><td>' + esc(statusName(b.status)) + '</td><td>' + recCell(b.rec) + '</td><td>' + (b.inv ? '<span class="pill good">Entrou</span>' : '<span class="pill bad">Nunca entrou</span>') + '</td><td class="multi">' + esc(denomText(b.den.list)) + '</td></tr>').join('') +
+      '</tbody></table></div>' : '<div class="panel empty">' + (s.bags.length ? 'Nenhum saco com este filtro.' : 'O depósito não tem sacos registados na DEPOSITCONTAINERITEMUNIT.') + '</div>'));
+
+    $('out').innerHTML = out.join('');
+    document.querySelectorAll('button.chip').forEach(b => b.onclick = () => { filter = b.dataset.f; render(); });
+    const q = $('q'); q.oninput = () => { search = q.value; const pos = q.selectionStart; render(); const n = $('q'); n.focus(); n.setSelectionRange(pos, pos); };
+    $('csv').onclick = exportCsv;
+  }
+
+  function exportCsv(){
+    const v = state.visible, rows = [['Tipo', 'Codigo', 'Caixa', 'Estado', 'Rececao', 'RecebidaPor', 'Inventario', 'Denominacao']];
+    const c = x => '"' + String(x == null ? '' : x).replace(/"/g, '""') + '"';
+    v.boxes.forEach(b => rows.push(['Caixa', b.code, '', statusName(b.status), b.rec.label, pick(b.rec.row, 'OPERATORID') || '', '', denomText(b.den.list).replace(/\n/g, ' | ')]));
+    v.bags.forEach(b => rows.push(['Saco', b.code, b.parent || '', statusName(b.status), b.rec.label, pick(b.rec.row, 'OPERATORID') || '', b.inv ? 'Entrou' : 'Nunca entrou', denomText(b.den.list).replace(/\n/g, ' | ')]));
+    const blob = new Blob(['﻿' + rows.map(r => r.map(c).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'deposito_' + (state.dep.ref || 'x') + '.csv'; a.click();
+  }
+
+  async function run(){
+    const ref = $('ref').value.trim();
+    if (!ref) { $('msg').innerHTML = '<div class="err">Indica a referência do depósito.</div>'; return; }
+    $('msg').textContent = ''; $('go').disabled = true; filter = 'all'; search = '';
+    try {
+      const r = await Progress.fetch('/api/deposit?ref=' + encodeURIComponent(ref));
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'Erro desconhecido');
+      if (!d.deposit.rows.length) { $('out').innerHTML = ''; $('msg').innerHTML = '<div class="err">Depósito não encontrado: ' + esc(ref) + '</div>'; return; }
+      if (d.deposit.rows.length > 1) $('msg').innerHTML = '<div class="note">Foram encontrados ' + d.deposit.rows.length + ' depósitos com esta referência ou ID. Os totais juntam todos.</div>';
+      state = build(d); render();
+      history.replaceState(null, '', '/deposit?ref=' + encodeURIComponent(ref));
+    } catch (e) {
+      $('out').innerHTML = ''; $('msg').innerHTML = '<div class="err">' + esc(e.message) + '</div>';
+    } finally { $('go').disabled = false; }
+  }
+  $('go').onclick = run;
+  $('ref').addEventListener('keydown', e => { if (e.key === 'Enter') run(); });
+  const p = new URLSearchParams(location.search).get('ref');
+  if (p) { $('ref').value = p; run(); }
+})();
+</script>
+</body>
+</html>

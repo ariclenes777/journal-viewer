@@ -1,4 +1,4 @@
-# Journal Viewer - versao PowerShell (sem npm, sem instalacoes)
+﻿# Journal Viewer - versao PowerShell (sem npm, sem instalacoes)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $cfg  = Get-Content (Join-Path $root 'config.json') -Raw | ConvertFrom-Json
@@ -316,6 +316,43 @@ function Handle-InstallProc($ctx) {
   Send-Json $ctx '{"ok":true}'
 }
 
+function Run-DashSql([string]$file, $d1, $d2) {
+  # corre um ficheiro sql do dashboard e devolve {"sets":[...]} ou {"error":"..."} - uma falha nao derruba as outras seccoes
+  try {
+    $sql = Get-Content (Join-Path $root ('sql\' + $file)) -Raw -Encoding UTF8
+    $conn = New-Object System.Data.SqlClient.SqlConnection $cs.ConnectionString
+    try {
+      $conn.Open()
+      $cmd = $conn.CreateCommand()
+      $cmd.CommandTimeout = 300
+      $cmd.CommandText = $sql
+      $p1 = $cmd.Parameters.Add('@d1', [System.Data.SqlDbType]::DateTime2); $p1.Value = $d1
+      $p2 = $cmd.Parameters.Add('@d2', [System.Data.SqlDbType]::DateTime2); $p2.Value = $d2
+      $r = $cmd.ExecuteReader()
+      $sets = New-Object System.Collections.Generic.List[string]
+      do { $sets.Add((Read-Set $r 5000)) } while ($r.NextResult())
+      $r.Close()
+      return '{"sets":[' + ($sets -join ',') + ']}'
+    } finally { $conn.Close() }
+  } catch {
+    $m = $_.Exception.Message
+    if ($_.Exception.InnerException) { $m = $_.Exception.InnerException.Message }
+    return '{"error":' + (JStr $m) + '}'
+  }
+}
+function Handle-DashSummary($ctx) {
+  $start = Get-Qs $ctx 'start'; $end = Get-Qs $ctx 'end'
+  if ($start -notmatch '^\d{4}-\d{2}-\d{2}$' -or $end -notmatch '^\d{4}-\d{2}-\d{2}$') { Send-Error $ctx 'Datas invalidas. Usa AAAA-MM-DD.' 400; return }
+  $d1 = [datetime]::ParseExact($start, 'yyyy-MM-dd', $inv)
+  $d2 = [datetime]::ParseExact($end, 'yyyy-MM-dd', $inv).AddDays(1)
+  if ($d2 -le $d1) { Send-Error $ctx 'A data de fim tem de ser igual ou posterior a data de inicio.' 400; return }
+  if (($d2 - $d1).TotalDays -gt 366) { Send-Error $ctx 'Periodo demasiado longo (maximo 366 dias).' 400; return }
+  $dep = Run-DashSql 'dash_deposits.sql' $d1 $d2
+  $wd  = Run-DashSql 'dash_withdrawals.sql' $d1 $d2
+  $sap = Run-DashSql 'dash_sap.sql' $d1 $d2
+  $sl  = Run-DashSql 'dash_seals.sql' $d1 $d2
+  Send-Json $ctx ('{"start":' + (JStr $start) + ',"end":' + (JStr $end) + ',"deposits":' + $dep + ',"withdrawals":' + $wd + ',"sap":' + $sap + ',"seals":' + $sl + '}')
+}
 function Handle-Dashboard($ctx) {
   $start = Get-Qs $ctx 'start'; $end = Get-Qs $ctx 'end'
   if ($start -notmatch '^\d{4}-\d{2}-\d{2}$' -or $end -notmatch '^\d{4}-\d{2}-\d{2}$') { Send-Error $ctx 'Datas invalidas. Usa AAAA-MM-DD.' 400; return }
@@ -375,6 +412,77 @@ function Handle-Seals($ctx) {
     $r.Close()
   } finally { $conn.Close() }
   Send-Json $ctx ('{"codes":[' + (($codes | ForEach-Object { JStr $_ }) -join ',') + '],"seals":' + $set1 + '}')
+}
+
+# ---------- Autenticacao da area "Alterar dados" ----------
+# Password guardada so como hash PBKDF2 (auth.json, com sal). Sessao em memoria, cookie HttpOnly, expira ao fim de 30 min sem uso.
+$script:sessions = @{}
+$script:authFails = 0
+$script:authLockUntil = [datetime]::MinValue
+$script:protPages = @('/delete', '/unallocate', '/fixid')
+$script:protApis  = @('/api/delete', '/api/unallocate', '/api/fixid', '/api/messages/install')
+
+function Write-AuthLog([string]$what) {
+  $logDir = Join-Path $root 'logs'
+  if (-not (Test-Path $logDir)) { New-Item -ItemType Directory -Path $logDir | Out-Null }
+  Add-Content (Join-Path $logDir 'delete-audit.log') ("{0:yyyy-MM-dd HH:mm:ss} | {1}\{2} | {3}" -f (Get-Date), $env:USERDOMAIN, $env:USERNAME, $what)
+}
+function Test-Password([string]$pw) {
+  $f = Join-Path $root 'auth.json'
+  if (-not (Test-Path $f)) { return $false }          # sem auth.json fica tudo bloqueado
+  $a = Get-Content $f -Raw | ConvertFrom-Json
+  $salt = [Convert]::FromBase64String([string]$a.salt)
+  $kdf = New-Object System.Security.Cryptography.Rfc2898DeriveBytes($pw, $salt, [int]$a.iterations)
+  try { $h = $kdf.GetBytes(32) } finally { $kdf.Dispose() }
+  $exp = [Convert]::FromBase64String([string]$a.hash)
+  if ($h.Length -ne $exp.Length) { return $false }
+  $d = 0
+  for ($i = 0; $i -lt $h.Length; $i++) { $d = $d -bor ($h[$i] -bxor $exp[$i]) }   # comparacao em tempo constante
+  return ($d -eq 0)
+}
+function Test-Session($ctx) {
+  $c = $ctx.Request.Cookies['cs']
+  if (-not $c) { return $false }
+  $t = [string]$c.Value
+  if ($t -notmatch '^[0-9a-f]{64}$') { return $false }
+  if ($script:sessions.ContainsKey($t)) {
+    if ($script:sessions[$t] -gt (Get-Date)) { $script:sessions[$t] = (Get-Date).AddMinutes(30); return $true }
+    $script:sessions.Remove($t)
+  }
+  return $false
+}
+function Handle-Login($ctx) {
+  $sr = New-Object IO.StreamReader($ctx.Request.InputStream, [Text.Encoding]::UTF8)
+  $body = $sr.ReadToEnd() | ConvertFrom-Json
+  $pw = [string]$body.password
+  if ((Get-Date) -lt $script:authLockUntil) {
+    $s = [int]([math]::Ceiling(($script:authLockUntil - (Get-Date)).TotalSeconds))
+    Send-Error $ctx ('Demasiadas tentativas. Aguarda ' + $s + ' segundos.') 429; return
+  }
+  if ($pw.Length -gt 200) { $ok = $false } else { $ok = Test-Password $pw }
+  if ($ok) {
+    $script:authFails = 0
+    $bytes = New-Object 'byte[]' 32
+    $rng = [Security.Cryptography.RandomNumberGenerator]::Create(); $rng.GetBytes($bytes); $rng.Dispose()
+    $tok = (($bytes | ForEach-Object { $_.ToString('x2') }) -join '')
+    $script:sessions[$tok] = (Get-Date).AddMinutes(30)
+    $ctx.Response.AppendHeader('Set-Cookie', 'cs=' + $tok + '; Path=/; HttpOnly; SameSite=Strict')
+    Write-AuthLog 'LOGIN OK (area Alterar dados)'
+    Send-Json $ctx '{"ok":true}'
+  } else {
+    $script:authFails++
+    Write-AuthLog 'LOGIN FALHOU'
+    if ($script:authFails -ge 5) { $script:authFails = 0; $script:authLockUntil = (Get-Date).AddSeconds(60) }
+    Start-Sleep -Milliseconds 600
+    Send-Error $ctx 'Password incorreta.' 401
+  }
+}
+function Handle-Logout($ctx) {
+  $c = $ctx.Request.Cookies['cs']
+  if ($c -and $script:sessions.ContainsKey([string]$c.Value)) { $script:sessions.Remove([string]$c.Value) }
+  $ctx.Response.AppendHeader('Set-Cookie', 'cs=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0')
+  Write-AuthLog 'LOGOUT'
+  Send-Json $ctx '{"ok":true}'
 }
 
 function Read-Set($r, [int]$max) {
@@ -441,6 +549,52 @@ function Handle-BarcodeList($ctx) {
   Send-Json $ctx $set
 }
 
+function Handle-Deposit($ctx) {
+  $ref = (Get-Qs $ctx 'ref')
+  if ($ref) { $ref = $ref.Trim() }
+  if (-not $ref) { Send-Error $ctx 'Indica a referencia do deposito.' 400; return }
+  if ($ref -notmatch '^[A-Za-z0-9_.-]{1,30}$') { Send-Error $ctx ('Referencia invalida: ' + $ref) 400; return }
+  $sql = Get-Content (Join-Path $root 'sql\deposit.sql') -Raw -Encoding UTF8
+  $conn = New-Object System.Data.SqlClient.SqlConnection $cs.ConnectionString
+  try {
+    $conn.Open()
+    $cmd = $conn.CreateCommand()
+    $cmd.CommandTimeout = 120
+    $cmd.CommandText = $sql
+    $pp = $cmd.Parameters.Add('@ref', [System.Data.SqlDbType]::VarChar, 30); $pp.Value = $ref
+    $r = $cmd.ExecuteReader()
+    $s1 = Read-Set $r 50
+    [void]$r.NextResult(); $s2 = Read-Set $r 10000
+    [void]$r.NextResult(); $s3 = Read-Set $r 20000
+    [void]$r.NextResult(); $s4 = Read-Set $r 20000
+    [void]$r.NextResult(); $s5 = Read-Set $r 40000
+    $r.Close()
+  } finally { $conn.Close() }
+  Send-Json $ctx ('{"ref":' + (JStr $ref) + ',"deposit":' + $s1 + ',"containers":' + $s2 + ',"units":' + $s3 + ',"receiving":' + $s4 + ',"txncat":' + $s5 + '}')
+}
+
+function Handle-BagCbs($ctx) {
+  $raw = Get-Qs $ctx 'codes'
+  $codes = @($raw -split '[\s,;]+' | Where-Object { $_ -ne '' } | Select-Object -Unique)
+  if ($codes.Count -eq 0) { Send-Error $ctx 'Indica pelo menos um barcode.' 400; return }
+  if ($codes.Count -gt 100) { Send-Error $ctx 'Maximo de 100 barcodes por consulta.' 400; return }
+  foreach ($c in $codes) {
+    if ($c -notmatch '^[A-Za-z0-9_.-]{1,60}$') { Send-Error $ctx ('Barcode invalido: ' + $c) 400; return }
+  }
+  $sql = Get-Content (Join-Path $root 'sql\bagcbs.sql') -Raw -Encoding UTF8
+  $conn = New-Object System.Data.SqlClient.SqlConnection $cs.ConnectionString
+  try {
+    $conn.Open()
+    $cmd = $conn.CreateCommand()
+    $cmd.CommandTimeout = 60
+    $cmd.CommandText = $sql
+    $pp = $cmd.Parameters.Add('@barcodes', [System.Data.SqlDbType]::VarChar, 4000); $pp.Value = ($codes -join ',')
+    $r = $cmd.ExecuteReader()
+    $set = Read-Set $r 5000
+    $r.Close()
+  } finally { $conn.Close() }
+  Send-Json $ctx $set
+}
 $listener = New-Object System.Net.HttpListener
 $listener.Prefixes.Add("http://localhost:$($cfg.port)/")
 $listener.Start()
@@ -450,7 +604,14 @@ while ($listener.IsListening) {
   $ctx = $listener.GetContext()
   try {
     $path = $ctx.Request.Url.AbsolutePath
-    if ($path -eq '/') { Send-File $ctx 'public\home.html' }
+    if ($script:protPages -contains $path -and -not (Test-Session $ctx)) {
+      $ctx.Response.StatusCode = 302; $ctx.Response.RedirectLocation = '/?unlock=' + $path; $ctx.Response.Close()
+    }
+    elseif ($script:protApis -contains $path -and -not (Test-Session $ctx)) { Send-Error $ctx 'Area protegida: volta ao inicio e introduz a password.' 401 }
+    elseif ($path -eq '/api/login' -and $ctx.Request.HttpMethod -eq 'POST') { Handle-Login $ctx }
+    elseif ($path -eq '/api/logout' -and $ctx.Request.HttpMethod -eq 'POST') { Handle-Logout $ctx }
+    elseif ($path -eq '/api/auth/status') { Send-Json $ctx ('{"unlocked":' + $(if (Test-Session $ctx) { 'true' } else { 'false' }) + '}') }
+    elseif ($path -eq '/') { Send-File $ctx 'public\home.html' }
     elseif ($path -eq '/journal') { Send-File $ctx 'public\index.html' }
     elseif ($path -eq '/delete') { Send-File $ctx 'public\delete.html' }
     elseif ($path -eq '/api/delete' -and $ctx.Request.HttpMethod -eq 'POST') { Handle-Destructive $ctx 'deposit' }
@@ -464,7 +625,13 @@ while ($listener.IsListening) {
     elseif ($path -eq '/api/messages') { Handle-Messages $ctx }
     elseif ($path -eq '/api/messages/install' -and $ctx.Request.HttpMethod -eq 'POST') { Handle-InstallProc $ctx }
     elseif ($path -eq '/api/journal') { Handle-Journal $ctx }
+    elseif ($path -eq '/theme.css') { Send-Bytes $ctx ([IO.File]::ReadAllBytes((Join-Path $root 'public\theme.css'))) 'text/css; charset=utf-8' }
+    elseif ($path -eq '/theme.js') { Send-Bytes $ctx ([IO.File]::ReadAllBytes((Join-Path $root 'public\theme.js'))) 'text/javascript; charset=utf-8' }
     elseif ($path -eq '/progress.js') { Send-Bytes $ctx ([IO.File]::ReadAllBytes((Join-Path $root 'public\progress.js'))) 'text/javascript; charset=utf-8' }
+    elseif ($path -eq '/deposit') { Send-File $ctx 'public\deposit.html' }
+    elseif ($path -eq '/api/deposit') { Handle-Deposit $ctx }
+    elseif ($path -eq '/bagcbs.js') { Send-Bytes $ctx ([IO.File]::ReadAllBytes((Join-Path $root 'public\bagcbs.js'))) 'text/javascript; charset=utf-8' }
+    elseif ($path -eq '/api/bagcbs') { Handle-BagCbs $ctx }
     elseif ($path -eq '/barcode') { Send-File $ctx 'public\barcode.html' }
     elseif ($path -eq '/api/barcode') { Handle-Barcode $ctx }
     elseif ($path -eq '/api/barcode/list') { Handle-BarcodeList $ctx }
@@ -475,6 +642,7 @@ while ($listener.IsListening) {
     elseif ($path -eq '/vendor/xlsx.core.min.js') { Send-Bytes $ctx ([IO.File]::ReadAllBytes((Join-Path $root 'public\vendor\xlsx.core.min.js'))) 'text/javascript; charset=utf-8' }
     elseif ($path -eq '/dashboard') { Send-File $ctx 'public\dashboard.html' }
     elseif ($path -eq '/api/dashboard') { Handle-Dashboard $ctx }
+    elseif ($path -eq '/api/summary') { Handle-DashSummary $ctx }
     else { Send-Bytes $ctx ([Text.Encoding]::UTF8.GetBytes('Nao encontrado')) 'text/plain' 404 }
   }
   catch {

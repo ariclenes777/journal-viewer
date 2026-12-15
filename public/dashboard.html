@@ -3,137 +3,195 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Dashboard</title>
+<title>Dashboard · Resumo das operações</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
+:root{--bg:#0b0f14;--surface:#111820;--ink:#d6e2ee;--muted:#7d8fa1;--line:#1f2a36;--accent:#38bdf8;--accent-ink:#04121c;--hover:#16212b;--err:#ff7b72;--err-bg:#2d1618;--ok:#3ddc97;--ok-bg:#0f2a20;--warn:#e3b341;--warn-bg:#2b2410}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 var(--font-sans);padding:0 0 40px}
-header{display:flex;flex-wrap:wrap;gap:12px 16px;align-items:end;padding:16px 20px;background:var(--surface);border-bottom:1px solid var(--line)}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "IBM Plex Sans",system-ui,sans-serif;padding:0 0 40px}
+header{display:flex;flex-wrap:wrap;gap:12px 14px;align-items:end;padding:14px 20px;background:var(--surface);border-bottom:1px solid var(--line)}
 header a{color:var(--accent);text-decoration:none;align-self:center}
 h1{margin:0 8px 0 0;font-size:20px;font-weight:600;align-self:center}
 .field{display:flex;flex-direction:column;gap:4px}.field label{font-size:12px;color:var(--muted)}
 input{height:36px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
-button{height:36px;padding:0 16px;border:1px solid var(--accent);border-radius:6px;background:var(--accent);color:var(--accent-ink);font:inherit;font-weight:500;cursor:pointer}
+button{height:36px;padding:0 14px;border:1px solid var(--accent);border-radius:6px;background:var(--accent);color:var(--accent-ink);font:inherit;font-weight:500;cursor:pointer}
+button.ghost{background:transparent;color:var(--accent)}
 button:disabled{opacity:.5}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-main{max-width:1100px;margin:0 auto;padding:16px 20px}
+main{max-width:1180px;margin:0 auto;padding:16px 20px}
 #msg .err{background:var(--err-bg);color:var(--err);padding:10px 14px;border-radius:8px;margin-bottom:12px}
-h2{font-size:13px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin:22px 0 10px}
-.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
-.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
-.card .l{font-size:12px;color:var(--muted)}.card .v{font-size:28px;font-weight:600;letter-spacing:-.02em}
-.card.pin{border-left:4px solid var(--accent)}
-.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+h2{font-size:13px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin:26px 0 10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.tile{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px 18px;border-left:5px solid var(--line)}
+.tile .l{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.tile .big{font-size:38px;font-weight:600;letter-spacing:-.02em;line-height:1.1;margin:4px 0 2px;font-variant-numeric:tabular-nums}
+.tile .sub{font-size:14px;color:var(--muted)}.tile .sub b{color:var(--ink);font-weight:600}
+.tile.ok{border-left-color:var(--ok)}.tile.bad{border-left-color:var(--err);background:linear-gradient(0deg,var(--err-bg),var(--err-bg)) }
+.tile.warn{border-left-color:var(--warn)}.tile.dep{border-left-color:var(--accent)}.tile.na{border-left-color:var(--muted)}
+.tile.ok .big{color:var(--ok)}.tile.bad .big{color:var(--err)}.tile.warn .big{color:var(--warn)}
+.tile .err{color:var(--err);font-size:13px;margin-top:6px;word-break:break-word}
+.status{display:inline-block;margin-top:6px;font-size:12px;font-weight:600;padding:2px 10px;border-radius:99px}
+.ok .status{background:var(--ok-bg);color:var(--ok)}.bad .status{background:var(--err);color:#1a0b0a}.warn .status{background:var(--warn-bg);color:var(--warn)}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-top:10px}
+details{margin-top:10px}summary{cursor:pointer;color:var(--accent);padding:4px 0}
 table{width:100%;border-collapse:collapse}
 th,td{padding:7px 8px;text-align:left;border-bottom:1px solid var(--line)}
 th{font-size:12px;color:var(--muted);font-weight:500}
-td.n{text-align:right;font-family:var(--font-mono)}
-tbody tr{cursor:pointer}tbody tr:hover{background:var(--soft)}
-tbody tr.sel{background:var(--soft);font-weight:600}
+td.n{text-align:right;font-family:"IBM Plex Mono",monospace}
+td.m{font-family:"IBM Plex Mono",monospace}
+.scroll{overflow:auto;max-height:420px}
 .bar{height:8px;border-radius:4px;background:var(--accent);min-width:2px}
-.scroll{overflow:auto}
 .hint{color:var(--muted);font-size:12px;margin:6px 0 0}
+.flow{display:flex;align-items:center;gap:8px;font-weight:600;font-size:15px}.flow i{color:var(--accent);font-style:normal}
 svg text{fill:var(--muted);font-size:10px}
 </style>
-<link rel="stylesheet" href="/theme.css">
 <script src="/progress.js"></script>
+<script src="/theme.js"></script>
+<link rel="stylesheet" href="/theme.css">
 </head>
 <body>
 <header>
   <a href="/">← Início</a>
-  <h1>Dashboard · Stock movements</h1>
-  <div class="field"><label for="start">Business date de início</label><input type="date" id="start"></div>
-  <div class="field"><label for="end">Business date de fim</label><input type="date" id="end"></div>
+  <h1>Resumo das operações</h1>
+  <div class="field"><label for="start">De</label><input type="date" id="start"></div>
+  <div class="field"><label for="end">Até</label><input type="date" id="end"></div>
   <button id="go">Atualizar</button>
+  <button class="ghost" data-days="0">Hoje</button><button class="ghost" data-days="6">7 dias</button><button class="ghost" data-days="29">30 dias</button>
 </header>
 <main>
-  <p class="hint" style="margin:0 0 12px">Fonte: mensagens 007.StockMovementNotification. Cada movimento conta uma vez, mesmo que a mensagem tenha sido reenviada. Rota = tipo de armazenamento de origem → destino.</p>
   <div id="msg" role="status" aria-live="polite"></div>
-  <div class="cards" id="kpis"></div>
-  <h2>Fluxos principais</h2>
-  <div class="cards" id="pins"></div>
-  <h2 id="trendTitle">Movimentos por dia</h2>
-  <div class="panel"><div class="scroll" id="trend"></div><p class="hint">Clica numa rota da tabela para ver só essa rota no gráfico. Clica de novo para voltar ao total.</p></div>
-  <h2>Todas as rotas</h2>
-  <div class="panel scroll"><table><thead><tr><th>Origem</th><th>Destino</th><th title="storageLocation origem → destino">Locais</th><th style="text-align:right">Movimentos</th><th style="text-align:right" title="Soma dos contentores distintos de cada dia">Contentores</th><th style="width:30%"></th></tr></thead><tbody id="routes"></tbody></table></div>
+
+  <h2>Atenção · precisa de ação</h2>
+  <div class="grid" id="alerts"></div>
+  <div id="alertDetails"></div>
+
+  <h2>Depósitos e levantamentos</h2>
+  <div class="grid" id="money"></div>
+  <details><summary>Ver por estado</summary><div class="panel scroll"><table><thead><tr><th>Tipo</th><th>Estado</th><th style="text-align:right">Quantidade</th><th style="text-align:right">Montante</th></tr></thead><tbody id="states"></tbody></table></div></details>
+
+  <h2>Movimentos de stock</h2>
+  <div class="grid" id="flows"></div>
+  <details><summary>Ver todas as rotas</summary><div class="panel scroll"><table><thead><tr><th>Origem</th><th>Destino</th><th style="text-align:right">Movimentos</th><th style="text-align:right">Contentores</th><th style="width:30%"></th></tr></thead><tbody id="routes"></tbody></table></div></details>
+
+  <h2>Por dia</h2>
+  <div class="panel"><div class="scroll" id="trend"></div></div>
+  <p class="hint">Montantes = soma de DECLAREDAMOUNT ÷ 10 000 (depósitos) e do montante da encomenda ÷ 10 000 (levantamentos). Movimentos vêm das mensagens 007.</p>
 </main>
 <script>
 (function(){
-  // Fluxos em destaque: [origem, destino]. Edita aqui para acrescentar ou mudar.
-  const PINNED = [['CNR','REC'], ['REC','COR']];   // storageType origem -> destino
+  const PINNED = [['CNR','REC'], ['REC','COR']];   // fluxos em destaque (storageType origem -> destino)
   const $ = id => document.getElementById(id);
-  const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-  const fmtN = n => n.toLocaleString('pt-PT');
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const fmtN = n => Number(n || 0).toLocaleString('pt-PT');
+  const fmtM = n => Number(n || 0).toLocaleString('pt-PT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const ymd = d => new Date(d.getTime() - d.getTimezoneOffset()*60000).toISOString().slice(0,10);
   const dm = s => s.slice(8,10) + '-' + s.slice(5,7);
-  let rows = [], sel = null;
+  const rowsOf = (sec, i) => (sec && sec.sets && sec.sets[i]) ? sec.sets[i].rows : [];
+  const sum = (a, k) => a.reduce((s, x) => s + (Number(x[k]) || 0), 0);
 
-  const t = new Date(), w = new Date(); w.setDate(w.getDate() - 6);
-  $('start').value = ymd(w); $('end').value = ymd(t);
+  function setRange(days){ const t = new Date(), w = new Date(); w.setDate(w.getDate() - days); $('start').value = ymd(w); $('end').value = ymd(t); }
+  setRange(0);
+  document.querySelectorAll('[data-days]').forEach(b => b.onclick = () => { setRange(+b.dataset.days); load(); });
+
+  const tile = (cls, label, big, sub, extra) => '<div class="tile ' + cls + '"><div class="l">' + label + '</div><div class="big">' + big + '</div><div class="sub">' + (sub || '') + '</div>' + (extra || '') + '</div>';
+  const failTile = (label, sec) => tile('na', label, '—', 'Não foi possível calcular', '<div class="err">' + esc(sec && sec.error || 'sem dados') + '</div>');
 
   async function load(){
     const start = $('start').value, end = $('end').value;
     if (!start || !end || end < start) { $('msg').innerHTML = '<div class="err">Escolhe um período válido.</div>'; return; }
     $('go').disabled = true; $('msg').textContent = 'A carregar…';
     try {
-      const r = await Progress.fetch('/api/dashboard?start=' + start + '&end=' + end);
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.error || 'Erro desconhecido');
-      rows = d.rows.map(x => ({ day: String(x.BusinessDate).slice(0,10), o: x.Origem, d: x.Destino, ol: x.OrigemLocal, dl: x.DestinoLocal, m: x.Movimentos, c: x.Contentores }));
-      sel = null; $('msg').textContent = ''; render();
+      const [a, b] = await Promise.all([
+        Progress.fetch('/api/summary?start=' + start + '&end=' + end).then(async r => { const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Erro'); return d; }),
+        Progress.fetch('/api/dashboard?start=' + start + '&end=' + end).then(async r => { const d = await r.json(); return r.ok ? d : { rows: [], error: d.error }; })
+      ]);
+      $('msg').textContent = '';
+      renderAlerts(a); renderMoney(a); renderFlows(b, start, end);
+      if (b.error) $('msg').innerHTML = '<div class="err">Movimentos de stock: ' + esc(b.error) + '</div>';
     } catch (e) { $('msg').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
     finally { $('go').disabled = false; }
   }
 
-  function routeKey(o, d){ return o + '\u2192' + d; }
-
-  function render(){
-    const byRoute = {};
-    rows.forEach(x => { const k = routeKey(x.o, x.d); const a = byRoute[k] || (byRoute[k] = { o:x.o, d:x.d, m:0, c:0, l:new Set() }); a.m += x.m; a.c += x.c; a.l.add((x.ol || '?') + '→' + (x.dl || '?')); });
-    const routes = Object.values(byRoute).sort((a,b) => b.m - a.m);
-    const total = routes.reduce((s,r) => s + r.m, 0);
-    const days = {}; rows.forEach(x => days[x.day] = (days[x.day]||0) + x.m);
-    const nDays = Object.keys(days).length;
-    const top = Object.entries(days).sort((a,b) => b[1]-a[1])[0];
-
-    $('kpis').innerHTML = [
-      ['Movimentos', fmtN(total)], ['Rotas distintas', fmtN(routes.length)],
-      ['Média por dia', nDays ? fmtN(Math.round(total / nDays)) : '0'],
-      ['Dia mais movimentado', top ? top[0].split('-').reverse().join('-') + ' (' + fmtN(top[1]) + ')' : '—']
-    ].map(k => '<div class="card"><div class="l">' + k[0] + '</div><div class="v" style="' + (k[1].length > 12 ? 'font-size:18px;padding-top:8px' : '') + '">' + esc(k[1]) + '</div></div>').join('');
-
-    $('pins').innerHTML = PINNED.map(p => {
-      const a = routes.find(r => r.o.toUpperCase() === p[0].toUpperCase() && r.d.toUpperCase() === p[1].toUpperCase());
-      return '<div class="card pin"><div class="l">' + esc(p[0]) + ' → ' + esc(p[1]) + '</div><div class="v">' + fmtN(a ? a.m : 0) + '</div></div>';
-    }).join('');
-
-    const max = routes.length ? routes[0].m : 1;
-    $('routes').innerHTML = routes.map(r => '<tr data-k="' + esc(routeKey(r.o, r.d)) + '" class="' + (sel === routeKey(r.o, r.d) ? 'sel' : '') + '"><td>' + esc(r.o) + '</td><td>' + esc(r.d) + '</td><td>' + esc(Array.from(r.l).slice(0, 4).join(', ')) + (r.l.size > 4 ? '…' : '') + '</td><td class="n">' + fmtN(r.m) + '</td><td class="n">' + fmtN(r.c) + '</td><td><div class="bar" style="width:' + Math.max(1, r.m / max * 100) + '%"></div></td></tr>').join('')
-      || '<tr><td colspan="6" style="color:var(--muted)">Sem movimentos neste período.</td></tr>';
-
-    trend();
+  function renderAlerts(a){
+    let h = '', det = '';
+    // SAP sem ACK
+    if (a.sap.error) h += failTile('Mensagens SAP sem ACK', a.sap);
+    else {
+      const rows = rowsOf(a.sap, 0), n = sum(rows, 'Mensagens'), old = sum(rows, 'MaisDe24h'), h1 = sum(rows, 'MaisDe1h');
+      const cls = n === 0 ? 'ok' : (old > 0 ? 'bad' : 'warn');
+      h += tile(cls, 'Mensagens SAP sem ACK (estado Enviado)', fmtN(n),
+        n === 0 ? 'Todas confirmadas' : '<b>' + fmtN(h1) + '</b> há mais de 1 h · <b>' + fmtN(old) + '</b> há mais de 24 h',
+        '<span class="status">' + (n === 0 ? 'TUDO OK' : (old > 0 ? 'ATRASADAS' : 'A AGUARDAR')) + '</span>');
+      if (n > 0) det += '<details open><summary>SAP sem ACK por tipo de mensagem</summary><div class="panel scroll"><table><thead><tr><th>Tipo</th><th>Estado</th><th style="text-align:right">Mensagens</th><th>Mais antiga</th><th style="text-align:right">&gt; 1 h</th><th style="text-align:right">&gt; 24 h</th></tr></thead><tbody>' +
+        rows.map(r => '<tr><td>' + esc(r.Tipo) + '</td><td>' + esc(r.Estado) + '</td><td class="n">' + fmtN(r.Mensagens) + '</td><td class="m">' + esc(String(r.MaisAntiga || '').replace('T', ' ').slice(0, 19)) + '</td><td class="n">' + fmtN(r.MaisDe1h) + '</td><td class="n">' + fmtN(r.MaisDe24h) + '</td></tr>').join('') + '</tbody></table></div>' +
+        '<p class="hint">Contadas todas as pendentes, independentemente do período. Se o nome do sistema SAP for diferente, vê o detalhe em "Pendentes de qualquer sistema" abaixo.</p></details>';
+      const other = rowsOf(a.sap, 1);
+      if (other.length) det += '<details><summary>Pendentes de qualquer sistema (confirmar o nome do SAP)</summary><div class="panel scroll"><table><thead><tr><th>Sistema</th><th>Origem</th><th style="text-align:right">Mensagens</th></tr></thead><tbody>' +
+        other.map(r => '<tr><td>' + esc(r.Sistema) + '</td><td>' + esc(r.Origem) + '</td><td class="n">' + fmtN(r.Mensagens) + '</td></tr>').join('') + '</tbody></table></div></details>';
+      const st = rowsOf(a.sap, 2);
+      det += '<details><summary>Estados de mensagem existentes</summary><div class="panel"><table><thead><tr><th>Id</th><th>Estado</th><th>Tratado como "sem ACK"</th></tr></thead><tbody>' +
+        st.map(r => '<tr><td class="m">' + esc(r.EstadoId) + '</td><td>' + esc(r.Estado) + '</td><td>' + (r.TratadoComoSemAck ? 'sim' : '') + '</td></tr>').join('') + '</tbody></table>' +
+        (st.some(r => r.TratadoComoSemAck) ? '' : '<p class="hint" style="color:var(--warn)">Nenhum estado se chama Sent/Enviado — diz-me qual destes é o certo.</p>') + '</div></details>';
+    }
+    // selos
+    if (a.seals.error) h += failTile('CBS com selos errados', a.seals);
+    else {
+      const s = (rowsOf(a.seals, 0)[0]) || {}, bad = Number(s.CbsComErro || 0), nc = Number(s.CbsNaoConsecutivos || 0);
+      const cls = bad > 0 ? 'bad' : (nc > 0 ? 'warn' : 'ok');
+      const detail = bad + nc === 0 ? 'Todas as ' + fmtN(s.CbsComSelos) + ' CBS com 2 selos válidos e consecutivos' :
+        [bad ? '<b>' + fmtN(bad) + '</b> com erro grave' : '', nc ? '<b>' + fmtN(nc) + '</b> com selos não consecutivos' : ''].filter(Boolean).join(' · ');
+      h += tile(cls, 'CBS com selos errados', fmtN(bad + nc), detail + (s.CbsSemSelos ? '<br>' + fmtN(s.CbsSemSelos) + ' CBS sem selos registados' : ''),
+        '<span class="status">' + (bad + nc === 0 ? 'SEM ERROS' : (bad ? 'VERIFICAR' : 'REVER')) + '</span>');
+      const list = rowsOf(a.seals, 1);
+      if (list.length) det += '<details open><summary>CBS com selos errados (' + fmtN(list.length) + (list.length >= 300 ? '+, mostradas as primeiras 300' : '') + ')</summary><div class="panel scroll"><table><thead><tr><th>CBS</th><th>Selo 1</th><th>Selo 2</th><th>Nº selos</th><th>Problema</th></tr></thead><tbody>' +
+        list.map(r => '<tr><td class="m">' + esc(r.Cbs) + '</td><td class="m">' + esc(r.Selo1) + '</td><td class="m">' + esc(r.Selo2) + '</td><td class="n">' + esc(r.NumSelos) + '</td><td style="color:' + (r.Grave ? 'var(--err)' : 'var(--warn)') + '">' + esc(r.Problema) + '</td></tr>').join('') + '</tbody></table></div>' +
+        '<p class="hint">Regra: 2 selos de 16 dígitos, consecutivos, selo lido = selo, sem repetição noutra CBS. Para ver os selos de uma CBS, usa "Selos da CBS".</p></details>';
+    }
+    $('alerts').innerHTML = h; $('alertDetails').innerHTML = det;
   }
 
-  function trend(){
-    const start = $('start').value, end = $('end').value, list = [];
-    for (let d = new Date(start + 'T00:00:00'); ymd(d) <= end && list.length < 400; d.setDate(d.getDate() + 1)) list.push(ymd(d));
-    const val = {}; rows.forEach(x => { if (!sel || routeKey(x.o, x.d) === sel) val[x.day] = (val[x.day]||0) + x.m; });
-    $('trendTitle').textContent = 'Movimentos por dia' + (sel ? ' · ' + sel.replace('\u2192', ' → ') : '');
-    const max = Math.max(1, ...list.map(d => val[d] || 0)), W = Math.max(600, list.length * 34), H = 170, pad = 22;
-    const bw = (W - 20) / list.length;
+  function renderMoney(a){
+    let h = '', st = '';
+    if (a.deposits.error) h += failTile('Depósitos', a.deposits);
+    else {
+      const d = rowsOf(a.deposits, 0);
+      h += tile('dep', 'Depósitos', fmtN(sum(d, 'Depositos')), '<b>' + fmtM(sum(d, 'Montante')) + '</b> de montante · ' + fmtN(sum(d, 'Contentores')) + ' contentores');
+      rowsOf(a.deposits, 1).forEach(r => st += '<tr><td>Depósito</td><td>' + esc(r.Estado) + '</td><td class="n">' + fmtN(r.Depositos) + '</td><td class="n"></td></tr>');
+    }
+    if (a.withdrawals.error) h += failTile('Levantamentos', a.withdrawals);
+    else {
+      const w = rowsOf(a.withdrawals, 0), dg = rowsOf(a.withdrawals, 2)[0] || {};
+      h += tile('dep', 'Levantamentos', fmtN(sum(w, 'Levantamentos')), dg.ColunaMontante ? '<b>' + fmtM(sum(w, 'Montante')) + '</b> de montante' : 'Montante: coluna não encontrada em ORDERS (' + esc(dg.ColunasAmount || 'nenhuma coluna AMOUNT') + ')');
+      rowsOf(a.withdrawals, 1).forEach(r => st += '<tr><td>Levantamento</td><td>' + esc(r.Estado) + '</td><td class="n">' + fmtN(r.Levantamentos) + '</td><td class="n">' + (r.Montante == null ? '' : fmtM(r.Montante)) + '</td></tr>');
+    }
+    $('money').innerHTML = h; $('states').innerHTML = st || '<tr><td colspan="4" style="color:var(--muted)">Sem dados.</td></tr>';
+  }
+
+  function renderFlows(b, start, end){
+    const rows = (b.rows || []).map(x => ({ day: String(x.BusinessDate).slice(0,10), o: x.Origem, d: x.Destino, m: x.Movimentos, c: x.Contentores }));
+    const by = {};
+    rows.forEach(x => { const k = x.o + '→' + x.d; const r = by[k] || (by[k] = { o: x.o, d: x.d, m: 0, c: 0 }); r.m += x.m; r.c += x.c; });
+    const routes = Object.values(by).sort((p, q) => q.m - p.m);
+    const isPin = r => PINNED.some(p => p[0].toUpperCase() === String(r.o).toUpperCase() && p[1].toUpperCase() === String(r.d).toUpperCase());
+    const total = sum(routes, 'm');
+    let h = PINNED.map(p => {
+      const r = routes.find(x => String(x.o).toUpperCase() === p[0] && String(x.d).toUpperCase() === p[1]);
+      return tile('dep', '<span class="flow">' + esc(p[0]) + ' <i>→</i> ' + esc(p[1]) + '</span>', fmtN(r ? r.m : 0), 'movimentos · ' + fmtN(r ? r.c : 0) + ' contentores');
+    }).join('');
+    const others = routes.filter(r => !isPin(r));
+    h += tile('na', 'Outros movimentos', fmtN(sum(others, 'm')), others.slice(0, 3).map(r => esc(r.o) + '→' + esc(r.d) + ': <b>' + fmtN(r.m) + '</b>').join('<br>') || 'nenhum');
+    $('flows').innerHTML = h;
+    const max = routes.length ? routes[0].m : 1;
+    $('routes').innerHTML = routes.map(r => '<tr><td>' + esc(r.o) + '</td><td>' + esc(r.d) + '</td><td class="n">' + fmtN(r.m) + '</td><td class="n">' + fmtN(r.c) + '</td><td><div class="bar" style="width:' + Math.max(1, r.m / max * 100) + '%"></div></td></tr>').join('') || '<tr><td colspan="5" style="color:var(--muted)">Sem movimentos neste período.</td></tr>';
+    // gráfico diário
+    const list = []; for (let d = new Date(start + 'T00:00:00'); ymd(d) <= end && list.length < 400; d.setDate(d.getDate() + 1)) list.push(ymd(d));
+    const val = {}; rows.forEach(x => val[x.day] = (val[x.day] || 0) + x.m);
+    const mx = Math.max(1, ...list.map(d => val[d] || 0)), W = Math.max(600, list.length * 34), H = 160, pad = 22, bw = (W - 20) / list.length;
     let s = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" role="img" aria-label="Movimentos por dia">';
-    list.forEach((d, i) => {
-      const v = val[d] || 0, h = (H - pad - 16) * v / max, x = 10 + i * bw;
-      s += '<g><title>' + dm(d) + ': ' + v + '</title><rect x="' + (x + 3) + '" y="' + (H - pad - h) + '" width="' + Math.max(2, bw - 6) + '" height="' + h + '" rx="2" fill="var(--accent)"/>' +
-        (v ? '<text x="' + (x + bw/2) + '" y="' + (H - pad - h - 4) + '" text-anchor="middle">' + v + '</text>' : '') +
-        '<text x="' + (x + bw/2) + '" y="' + (H - 6) + '" text-anchor="middle">' + dm(d) + '</text></g>';
-    });
+    list.forEach((d, i) => { const v = val[d] || 0, hh = (H - pad - 16) * v / mx, x = 10 + i * bw;
+      s += '<g><title>' + dm(d) + ': ' + v + '</title><rect x="' + (x + 3) + '" y="' + (H - pad - hh) + '" width="' + Math.max(2, bw - 6) + '" height="' + hh + '" rx="2" fill="var(--accent)"/>' + (v ? '<text x="' + (x + bw/2) + '" y="' + (H - pad - hh - 4) + '" text-anchor="middle">' + v + '</text>' : '') + '<text x="' + (x + bw/2) + '" y="' + (H - 6) + '" text-anchor="middle">' + dm(d) + '</text></g>'; });
     $('trend').innerHTML = s + '</svg>';
   }
-
-  $('routes').addEventListener('click', e => {
-    const tr = e.target.closest('tr[data-k]'); if (!tr) return;
-    sel = sel === tr.dataset.k ? null : tr.dataset.k; render();
-  });
   $('go').onclick = load;
   load();
 })();

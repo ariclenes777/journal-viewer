@@ -1,0 +1,6 @@
+.env
+auth.json
+*.bak-*
+logs/
+sql/investigacao_*.sql
+node_modules/

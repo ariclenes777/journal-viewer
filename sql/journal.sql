@@ -1,33 +1,59 @@
-﻿/* Search Journal Tape entry
-   Parametros (preenchidos pela interface):
-     @strstartdate   data inicial (AAAA-MM-DD)
-     @strenddate     data final, inclusive (AAAA-MM-DD)
-     @strtextsearch  texto a procurar em ENTRY (vazio = todos)
-     @struser        utilizador: ID exato ou parte do nome (vazio = todos)
+﻿/* Journal com as linhas da mesma mensagem juntas.
+   O journal grava uma mensagem longa em varias linhas com o mesmo ENTRYDATETIME.
+   Esta versao junta essas linhas (pela ordem do JOURNALID) numa so ENTRY.
+   Coluna nova: Linhas = quantas linhas do journal foram juntas.
+   Parametros enviados pela interface: @strstartdate, @strenddate, @strtextsearch, @struser */
+SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;
 
-   NAO declares estas variaveis neste ficheiro: a interface envia-as como parametros.
-   (Mesmo que declares, o servidor ignora o DECLARE.)
-   Para testar no SSMS, copia a query para uma janela nova e poe no topo:
-   DECLARE @strstartdate varchar(11) = '2026-10-26', @strenddate varchar(11) = '2026-10-26', @strtextsearch nvarchar(120) = N'', @struser nvarchar(100) = N'';
-*/
+WITH G AS
+(
+    SELECT
+        j.ENTRYDATETIME,
+        j.Sessionid,
+        j.OPERATORID,
+        j.TEAMID,
+        MIN(j.JOURNALID)     AS JOURNALID,
+        COUNT(*)             AS Linhas,
+        MIN(j.BUSINESSDATE)  AS BUSINESSDATE,
+        MIN(j.SYSTEMDATETIME) AS SYSTEMDATETIME
+    FROM JOURNAL j
+    WHERE j.ENTRYDATETIME >= CAST(@strstartdate AS date)
+      AND j.ENTRYDATETIME <  DATEADD(DAY, 1, CAST(@strenddate AS date))
+    GROUP BY j.ENTRYDATETIME, j.Sessionid, j.OPERATORID, j.TEAMID
+),
+F AS
+(
+    SELECT
+        G.*,
+        (
+            SELECT x.ENTRY AS [text()]
+            FROM JOURNAL x
+            WHERE x.ENTRYDATETIME = G.ENTRYDATETIME
+              AND (x.Sessionid  = G.Sessionid  OR (x.Sessionid  IS NULL AND G.Sessionid  IS NULL))
+              AND (x.OPERATORID = G.OPERATORID OR (x.OPERATORID IS NULL AND G.OPERATORID IS NULL))
+              AND (x.TEAMID     = G.TEAMID     OR (x.TEAMID     IS NULL AND G.TEAMID     IS NULL))
+            ORDER BY x.JOURNALID
+            FOR XML PATH(''), TYPE
+        ).value('.', 'nvarchar(max)') AS ENTRY
+    FROM G
+)
 SELECT
-    JOURNALID,
-    ENTRY,
-    ENTRYDATETIME,
-    j.TEAMID AS TeamID,
+    F.JOURNALID,
+    F.ENTRY,
+    F.ENTRYDATETIME,
+    F.TEAMID AS TeamID,
     t.NAME AS TeamName,
-    j.OPERATORID,
+    F.OPERATORID,
     LTRIM(RTRIM(CONCAT(p.FIRSTNAME, ' ', p.LASTNAME))) AS OperatorName,
-    Sessionid,
-    BUSINESSDATE,
-    SYSTEMDATETIME
-FROM JOURNAL j
-LEFT JOIN team t ON t.TEAMID = j.TEAMID
-LEFT JOIN OPERATOR p ON p.OPERATORID = j.OPERATORID
-WHERE ENTRYDATETIME >= CAST(@strstartdate AS date)
-  AND ENTRYDATETIME <  DATEADD(DAY, 1, CAST(@strenddate AS date))
-  AND (@strtextsearch = N'' OR ENTRY LIKE N'%' + @strtextsearch + N'%')
+    F.Sessionid,
+    F.BUSINESSDATE,
+    F.SYSTEMDATETIME,
+    F.Linhas
+FROM F
+LEFT JOIN team t ON t.TEAMID = F.TEAMID
+LEFT JOIN OPERATOR p ON p.OPERATORID = F.OPERATORID
+WHERE (@strtextsearch = N'' OR F.ENTRY LIKE N'%' + @strtextsearch + N'%')
   AND (@struser = N''
-       OR CAST(j.OPERATORID AS nvarchar(50)) = @struser
+       OR CAST(F.OPERATORID AS nvarchar(50)) = @struser
        OR LTRIM(RTRIM(CONCAT(p.FIRSTNAME, ' ', p.LASTNAME))) LIKE N'%' + @struser + N'%')
-ORDER BY ENTRYDATETIME ASC;
+ORDER BY F.ENTRYDATETIME ASC, F.JOURNALID ASC;
