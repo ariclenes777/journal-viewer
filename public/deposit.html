@@ -206,15 +206,8 @@ tbody tr:nth-child(even){background:var(--zebra)}
       '</div></div>');
 
     const notes = [];
-    if (s.txUnsure) notes.push('A tabela TXNCATEGORYITEM não tem coluna DEPOSITID. As denominações estão ligadas só pelo número da caixa ou do saco e podem incluir linhas de outros depósitos, porque as CBS são reutilizadas.');
     if (!s.boxes.some(b => b.rec.st === 'ok') && s.boxes.some(b => b.rec.st === 'doubt')) notes.push('Nenhuma receção foi associada a este depósito, mas existem receções destas caixas. A ligação entre a RECEIVINGCONTAINER e o depósito pode precisar de ajuste.');
     if (notes.length) out.push(notes.map(n => '<div class="note">' + esc(n) + '</div>').join(''));
-
-    // estados
-    const byStatus = {};
-    s.boxes.forEach(b => { const k = has(b.status) ? String(b.status) : '—'; byStatus[k] = (byStatus[k] || 0) + 1; });
-    out.push('<h2>Caixas por estado (CONTAINERSTATUS)</h2><div class="bar">' +
-      Object.keys(byStatus).sort().map(k => '<span class="pill mid">' + esc(statusName(k)) + ': ' + nf.format(byStatus[k]) + '</span>').join(' ') + '</div>');
 
     // totais por denominacao (caixas + sacos)
     const tot = {};
