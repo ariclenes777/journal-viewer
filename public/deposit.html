@@ -121,9 +121,10 @@ tbody tr:nth-child(even){background:var(--zebra)}
     });
     return [...map.values()];
   }
+  // So as denominacoes, sem repetir (ex.: 1000 AOA, 2000 AOA)
   const denomText = ds => {
-    const u = dedupeDenom(ds);
-    return u.length ? u.map(d => d.label + (d.qty !== null ? ' × ' + nf.format(d.qty) : '') + (d.value !== null ? ' = ' + nf.format(d.value) : '') + (d.n > 1 ? '  (×' + d.n + ' linhas na tabela)' : '')).join('\n') : '—';
+    const u = [...new Set(ds.map(d => d.label))];
+    return u.length ? u.join(', ') : '—';
   };
 
   function build(d){
