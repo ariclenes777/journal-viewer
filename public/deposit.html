@@ -129,7 +129,7 @@ tbody tr:nth-child(even){background:var(--zebra)}
   function build(d){
     const depRow = d.deposit.rows[0];
     const dep = { id: pick(depRow, 'DEPOSITID'), ref: pick(depRow, 'DEPOSITREFERENCE') };
-    const recAll = d.receiving.rows, txAll = d.txncat.rows, cbsAll = (d.bagcbs && d.bagcbs.rows) || [];
+    const recAll = d.receiving.rows, txAll = d.txncat.rows, sealAll = (d.cbsseals && d.cbsseals.rows) || [];
     const txByDepCol = hasDepositColumn(txAll), recByDepCol = hasDepositColumn(recAll);
 
     function receptionFor(code){
@@ -145,19 +145,27 @@ tbody tr:nth-child(even){background:var(--zebra)}
       return { list: denomOf(mine), unsure: !txByDepCol && rows.length > 0 };
     }
 
-    // CBS em que o saco entrou: as que foram para o cofre (vault); se nenhuma, todas
-    function cbsFor(code){
-      const rows = cbsAll.filter(r => key(r.Saco) === key(code));
-      const vault = rows.filter(r => /vault/i.test(r.Destino || ''));
-      const use = vault.length ? vault : rows, seen = new Set(), list = [];
-      use.forEach(r => { const c = String(r.CBS || '').trim(); if (c && !seen.has(c)) { seen.add(c); list.push(c); } });
-      return { list, vault: vault.length > 0 };
+    // CBS em que o saco foi metido: coluna de referencia de transporte da DEPOSITCONTAINER (ex. 000801089358)
+    function cbsOf(row){
+      const v = pickRe(row, /^TRANSPORT.*REF/i);
+      return has(v) ? String(v).trim() : '';
+    }
+    // Selos que fecham a CBS (INVENTORYCONTAINERSEAL). As CBS sao reutilizadas, por isso pode haver mais de 2.
+    function sealsOf(cbs){
+      if (!cbs) return [];
+      const seen = new Set(), list = [];
+      sealAll.filter(r => key(r.Cbs) === key(cbs)).forEach(r => {
+        const v = String(has(r.Selo) ? r.Selo : (r.SeloLido || '')).trim();
+        if (v && !seen.has(v)) { seen.add(v); list.push(v); }
+      });
+      return list;
     }
 
     const boxes = d.containers.rows.map(c => {
       const code = pick(c, 'CONTAINERNUMBER');
       const rec = receptionFor(code), den = denomsFor(code);
-      return { code, id: pick(c, 'DEPOSITCONTAINERID'), status: pick(c, 'CONTAINERSTATUS'), inv: Number(pick(c, 'InInventory')) === 1, rec, den };
+      const cbs = cbsOf(c);
+      return { code, id: pick(c, 'DEPOSITCONTAINERID'), status: pick(c, 'CONTAINERSTATUS'), cbs, rec, den };
     });
     const boxById = {}; boxes.forEach(b => { if (has(b.id)) boxById[String(b.id)] = b.code; });
     const bags = d.units.rows.map(u => {
@@ -166,15 +174,16 @@ tbody tr:nth-child(even){background:var(--zebra)}
       const parent = has(parentId) ? (boxById[String(parentId)] || ('ID ' + parentId)) : (pickRe(u, /PARENT.*(NUMBER|BARCODE)/i));
       let rec = receptionFor(code);
       if (rec.st === 'none') rec = { st: 'na', label: '—', row: null };   // os sacos normalmente nao tem rececao propria (entram dentro da CBS)
-      return { code, parent, status: pick(u, 'CONTAINERSTATUS'), inv: Number(pick(u, 'InInventory')) === 1, rec, den: denomsFor(code) };
+      return { code, parent, status: pick(u, 'CONTAINERSTATUS'), cbs: cbsOf(u), rec, den: denomsFor(code) };
     });
     // Uma so lista: uma linha por codigo (caixa ou saco). Se o codigo estiver nas duas tabelas, junta.
     const rows = [], byCode = new Map();
-    boxes.forEach(b => { const r = { code: b.code, rec: b.rec, inv: b.inv, den: b.den, cbs: cbsFor(b.code) }; rows.push(r); byCode.set(key(b.code), r); });
+    const mk = (x, cbs) => ({ code: x.code, rec: x.rec, den: x.den, cbs, seals: sealsOf(cbs), inv: !!cbs });
+    boxes.forEach(b => { const r = mk(b, b.cbs); rows.push(r); byCode.set(key(b.code), r); });
     bags.forEach(b => {
       const r = byCode.get(key(b.code));
-      if (r) { r.inv = r.inv || b.inv; if (!r.den.list.length) r.den = b.den; return; }
-      const n = { code: b.code, rec: b.rec, inv: b.inv, den: b.den, cbs: cbsFor(b.code) }; rows.push(n); byCode.set(key(b.code), n);
+      if (r) { if (!r.den.list.length) r.den = b.den; if (!r.cbs && b.cbs) Object.assign(r, mk(r, b.cbs)); return; }
+      const n = mk(b, b.cbs); rows.push(n); byCode.set(key(b.code), n);
     });
     rows.sort((a, b) => String(a.code).localeCompare(String(b.code)));
     return { dep, depRow, boxes, bags, rows, txUnsure: !txByDepCol && txAll.length > 0, recByDepCol };
@@ -193,7 +202,7 @@ tbody tr:nth-child(even){background:var(--zebra)}
         st('bad', 'Caixas sem receção', cnt(s.boxes, b => b.rec.st === 'none')) +
         st('mid', 'Receção duvidosa', cnt(s.boxes, b => b.rec.st === 'doubt')) +
         st('', 'Sacos notificados', s.bags.length) +
-        st('bad', 'Fora do inventário', cnt(s.rows, b => !b.inv)) +
+        st('bad', 'Sem CBS', cnt(s.rows, b => !b.inv)) +
       '</div></div>');
 
     const notes = [];
@@ -222,24 +231,24 @@ tbody tr:nth-child(even){background:var(--zebra)}
 
     // filtros
     out.push('<h2>Detalhe</h2><div class="bar">' +
-      [['all', 'Todas'], ['none', 'Sem receção'], ['doubt', 'Receção duvidosa'], ['ok', 'Recebidas'], ['noinv', 'Fora do inventário']]
+      [['all', 'Todas'], ['none', 'Sem receção'], ['doubt', 'Receção duvidosa'], ['ok', 'Recebidas'], ['noinv', 'Sem CBS']]
         .map(f => '<button class="chip' + (filter === f[0] ? ' on' : '') + '" data-f="' + f[0] + '">' + esc(f[1]) + '</button>').join('') +
       '<span class="grow"></span><input type="search" id="q" placeholder="Procurar código" value="' + esc(search) + '"> <button class="sec" id="csv">Exportar CSV</button></div>');
 
-    const match = x => (!search || key(x.code).includes(key(search)) || x.cbs.list.some(c => key(c).includes(key(search))));
+    const match = x => (!search || [x.code, x.cbs].concat(x.seals).some(c => key(c).includes(key(search))));
     const pass = x => {
       if (filter === 'noinv') return !x.inv;
       if (filter === 'all') return true;
       return x.rec.st === filter;
     };
     const recCell = r => r.st === 'na' ? '—' : '<span class="pill ' + (r.st === 'ok' ? 'good' : r.st === 'none' ? 'bad' : 'mid') + '">' + esc(r.label) + '</span>';
-    const cbsCell = c => c.list.length ? esc(c.list.join('\n')) + (c.vault ? '' : '\n<span class="muted">sem entrada no cofre</span>') : '—';
+    const sealCell = x => !x.cbs ? '—' : x.seals.length ? esc(x.seals.join('\n')) + (x.seals.length !== 2 ? '\n<span class="muted">' + x.seals.length + ' selos (esperados 2; a CBS pode ter sido reutilizada)</span>' : '') : '<span class="muted">sem selos registados</span>';
     const rows = s.rows.filter(x => pass(x) && match(x));
     state.visible = rows;
 
     out.push('<h2>Caixas e sacos (' + rows.length + ')</h2>' + (rows.length ?
-      '<div class="scroll"><table><thead><tr><th>Código</th><th>CBS</th><th>Receção</th><th>Recebida por</th><th>Inventário</th><th>Denominação</th></tr></thead><tbody>' +
-      rows.map(x => '<tr><td>' + esc(x.code) + '</td><td class="multi">' + cbsCell(x.cbs) + '</td><td>' + recCell(x.rec) + '</td><td>' + esc(fmt(pick(x.rec.row, 'OPERATORID'))) + '</td><td>' + (x.inv ? '<span class="pill good">Entrou</span>' : '<span class="pill bad">Nunca entrou</span>') + '</td><td class="multi">' + esc(denomText(x.den.list)) + '</td></tr>').join('') +
+      '<div class="scroll"><table><thead><tr><th>Selo do saco</th><th>CBS</th><th>Selos da CBS</th><th>Receção</th><th>Recebida por</th><th>Inventário</th><th>Denominação</th></tr></thead><tbody>' +
+      rows.map(x => '<tr><td>' + esc(x.code) + '</td><td>' + (x.cbs ? esc(x.cbs) : '—') + '</td><td class="multi">' + sealCell(x) + '</td><td>' + recCell(x.rec) + '</td><td>' + esc(fmt(pick(x.rec.row, 'OPERATORID'))) + '</td><td>' + (x.inv ? '<span class="pill good">Entrou</span>' : '<span class="pill bad">Sem CBS</span>') + '</td><td class="multi">' + esc(denomText(x.den.list)) + '</td></tr>').join('') +
       '</tbody></table></div>' : '<div class="panel empty">Nenhuma linha com este filtro.</div>'));
 
     $('out').innerHTML = out.join('');
@@ -249,9 +258,9 @@ tbody tr:nth-child(even){background:var(--zebra)}
   }
 
   function exportCsv(){
-    const v = state.visible, rows = [['Codigo', 'CBS', 'Rececao', 'RecebidaPor', 'Inventario', 'Denominacao']];
+    const v = state.visible, rows = [['SeloSaco', 'CBS', 'SelosCBS', 'Rececao', 'RecebidaPor', 'Inventario', 'Denominacao']];
     const c = x => '"' + String(x == null ? '' : x).replace(/"/g, '""') + '"';
-    v.forEach(x => rows.push([x.code, x.cbs.list.join(' | '), x.rec.label, pick(x.rec.row, 'OPERATORID') || '', x.inv ? 'Entrou' : 'Nunca entrou', denomText(x.den.list).replace(/\n/g, ' | ')]));
+    v.forEach(x => rows.push([x.code, x.cbs, x.seals.join(' | '), x.rec.label, pick(x.rec.row, 'OPERATORID') || '', x.inv ? 'Entrou' : 'Sem CBS', denomText(x.den.list).replace(/\n/g, ' | ')]));
     const blob = new Blob(['﻿' + rows.map(r => r.map(c).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'deposito_' + (state.dep.ref || 'x') + '.csv'; a.click();
   }

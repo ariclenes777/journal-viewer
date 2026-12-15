@@ -682,7 +682,7 @@ function Handle-Deposit($ctx) {
     [void]$r.NextResult(); $s6 = Read-Set $r 40000
     $r.Close()
   } finally { $conn.Close() }
-  Send-Json $ctx ('{"ref":' + (JStr $ref) + ',"deposit":' + $s1 + ',"containers":' + $s2 + ',"units":' + $s3 + ',"receiving":' + $s4 + ',"txncat":' + $s5 + ',"bagcbs":' + $s6 + '}')
+  Send-Json $ctx ('{"ref":' + (JStr $ref) + ',"deposit":' + $s1 + ',"containers":' + $s2 + ',"units":' + $s3 + ',"receiving":' + $s4 + ',"txncat":' + $s5 + ',"cbsseals":' + $s6 + '}')
 }
 
 function Handle-BagCbs($ctx) {
