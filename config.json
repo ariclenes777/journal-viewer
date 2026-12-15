@@ -1,5 +1,5 @@
 {
-  "server": "WIN-4AO6NDOC465",
+  "server": "192.168.100.129",
   "database": "COMPASSVMS",
   "integratedSecurity": false,
   "user": "sa",
