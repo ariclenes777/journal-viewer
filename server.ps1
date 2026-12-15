@@ -457,12 +457,16 @@ function Handle-DashSummary($ctx) {
   $d1 = [datetime]::ParseExact($start, 'yyyy-MM-dd', $inv)
   $d2 = [datetime]::ParseExact($end, 'yyyy-MM-dd', $inv).AddDays(1)
   if ($d2 -le $d1) { Send-Error $ctx 'A data de fim tem de ser igual ou posterior a data de inicio.' 400; return }
-  if (($d2 - $d1).TotalDays -gt 366) { Send-Error $ctx 'Periodo demasiado longo (maximo 366 dias).' 400; return }
+  if (($d2 - $d1).TotalDays -gt 3700) { Send-Error $ctx 'Periodo demasiado longo (maximo 10 anos).' 400; return }
   $dep = Run-DashSql 'dash_deposits.sql' $d1 $d2
   $wd  = Run-DashSql 'dash_withdrawals.sql' $d1 $d2
   $sap = Run-DashSql 'dash_sap.sql' $d1 $d2
   $sl  = Run-DashSql 'dash_seals.sql' $d1 $d2
   Send-Json $ctx ('{"start":' + (JStr $start) + ',"end":' + (JStr $end) + ',"deposits":' + $dep + ',"withdrawals":' + $wd + ',"sap":' + $sap + ',"seals":' + $sl + '}')
+}
+function Handle-DashRange($ctx) {
+  $t = Run-DashSql 'dash_range.sql' ([datetime]::Today) ([datetime]::Today)
+  Send-Json $ctx $t
 }
 function Handle-Dashboard($ctx) {
   $start = Get-Qs $ctx 'start'; $end = Get-Qs $ctx 'end'
@@ -757,6 +761,7 @@ while ($listener.IsListening) {
     elseif ($path -eq '/dashboard') { Send-File $ctx 'public\dashboard.html' }
     elseif ($path -eq '/api/dashboard') { Handle-Dashboard $ctx }
     elseif ($path -eq '/api/summary') { Handle-DashSummary $ctx }
+    elseif ($path -eq '/api/range') { Handle-DashRange $ctx }
     else { Send-Bytes $ctx ([Text.Encoding]::UTF8.GetBytes('Nao encontrado')) 'text/plain' 404 }
   }
   catch {

@@ -56,7 +56,7 @@ svg text{fill:var(--muted);font-size:10px}
   <div class="field"><label for="start">De</label><input type="date" id="start"></div>
   <div class="field"><label for="end">Até</label><input type="date" id="end"></div>
   <button id="go">Atualizar</button>
-  <button class="ghost" data-days="0">Hoje</button><button class="ghost" data-days="6">7 dias</button><button class="ghost" data-days="29">30 dias</button>
+  <button class="ghost" data-days="0">Hoje</button><button class="ghost" data-days="6">7 dias</button><button class="ghost" data-days="29">30 dias</button><button class="ghost" id="all" title="Desde o primeiro até ao último depósito ou levantamento na base de dados">Tudo</button>
 </header>
 <main>
   <div id="msg" role="status" aria-live="polite"></div>
@@ -92,6 +92,20 @@ svg text{fill:var(--muted);font-size:10px}
   function setRange(days){ const t = new Date(), w = new Date(); w.setDate(w.getDate() - days); $('start').value = ymd(w); $('end').value = ymd(t); }
   setRange(0);
   document.querySelectorAll('[data-days]').forEach(b => b.onclick = () => { setRange(+b.dataset.days); load(); });
+  // Tudo: toda a base de dados (primeiro e ultimo deposito ou levantamento)
+  $('all').onclick = async () => {
+    $('msg').textContent = 'A procurar o período com dados…';
+    try {
+      const r = await Progress.fetch('/api/range'); const d = await r.json();
+      if (!r.ok || d.error) throw new Error(d.error || 'Erro');
+      const x = rowsOf(d, 0)[0] || {};
+      if (!x.Primeiro) throw new Error('A base de dados não tem depósitos nem levantamentos.');
+      $('start').value = String(x.Primeiro).slice(0, 10); $('end').value = String(x.Ultimo).slice(0, 10);
+      load();
+    } catch (e) { $('msg').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
+  };
+  const MAX_FLOW_DAYS = 366;   // os movimentos de stock sao pesados: so ate 1 ano
+  const days = (a, b) => Math.round((new Date(b + 'T00:00:00') - new Date(a + 'T00:00:00')) / 86400000) + 1;
 
   const tile = (cls, label, big, sub, extra) => '<div class="tile ' + cls + '"><div class="l">' + label + '</div><div class="big">' + big + '</div><div class="sub">' + (sub || '') + '</div>' + (extra || '') + '</div>';
   const failTile = (label, sec) => tile('na', label, '—', 'Não foi possível calcular', '<div class="err">' + esc(sec && sec.error || 'sem dados') + '</div>');
@@ -103,11 +117,13 @@ svg text{fill:var(--muted);font-size:10px}
     try {
       const [a, b] = await Promise.all([
         Progress.fetch('/api/summary?start=' + start + '&end=' + end).then(async r => { const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Erro'); return d; }),
+        days(start, end) > MAX_FLOW_DAYS ? Promise.resolve({ rows: [], skipped: true }) :
         Progress.fetch('/api/dashboard?start=' + start + '&end=' + end).then(async r => { const d = await r.json(); return r.ok ? d : { rows: [], error: d.error }; })
       ]);
       $('msg').textContent = '';
       renderAlerts(a); renderMoney(a); renderFlows(b, start, end);
       if (b.error) $('msg').innerHTML = '<div class="err">Movimentos de stock: ' + esc(b.error) + '</div>';
+      if (b.skipped) $('flows').innerHTML = '<div class="tile na"><div class="l">Movimentos de stock</div><div class="big">—</div><div class="sub">Período com mais de ' + MAX_FLOW_DAYS + ' dias. Escolhe até 1 ano para ver os movimentos.</div></div>';
     } catch (e) { $('msg').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
     finally { $('go').disabled = false; }
   }
