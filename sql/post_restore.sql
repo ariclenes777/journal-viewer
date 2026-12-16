@@ -2,7 +2,8 @@ SET XACT_ABORT ON;  -- qualquer erro desfaz tudo
 SET NOCOUNT ON;
 -- Parametros: @host NVARCHAR(100), @boUser NVARCHAR(100), @boPassword NVARCHAR(200), @commit BIT
 -- Configuracoes a aplicar na VM depois do restore diario da base de producao:
---   URLs do BO e do MiddleTier a apontar para a VM, credenciais do BO, e so a maquina M7 ativa.
+--   URLs do BO e do MiddleTier a apontar para a VM, credenciais do BO, so a maquina M7 ativa
+--   e a password de todos os utilizadores (OPERATOR) reposta para 1.
 -- O procedimento usp_search_messages e instalado a parte pelo servidor (CREATE PROCEDURE tem de ser um batch proprio).
 -- Com @commit = 0 corre tudo e desfaz no fim (simulacao).
 
@@ -76,11 +77,19 @@ INSERT INTO @log VALUES ('MiddleTier.WebServer.Url', @@ROWCOUNT);
 UPDATE MACHINETYPELOV SET NOLONGERUSED = '1' WHERE MACHINETYPE <> 14;
 INSERT INTO @log VALUES ('MACHINETYPELOV desativadas (exceto M7)', @@ROWCOUNT);
 
+-- Password de todos os utilizadores reposta para 1 (hash de '1'), valida por 365 dias
+UPDATE OPERATOR
+SET PASSWORD = 'gpjn90XwM0nAFfFt/J1dc2ixVneD3n/Y',
+    ACTIVESTARTDATE = GETDATE(),
+    PASSWORDDATE = GETDATE() + 365,
+    UPDATEDBY = 'Script-ng';
+INSERT INTO @log VALUES ('OPERATOR password reposta para 1', @@ROWCOUNT);
+
 SELECT ACAO, LINHAS FROM @log;
 
 -- Atributos que deviam existir e nao existem (o UPDATE nao fez nada)
 SELECT '4. PROBLEMAS' AS StepMarker;
-SELECT ACAO AS ATRIBUTO_EM_FALTA FROM @log WHERE LINHAS = 0 AND ACAO NOT LIKE 'MACHINETYPELOV%';
+SELECT ACAO AS ATRIBUTO_EM_FALTA FROM @log WHERE LINHAS = 0 AND ACAO NOT LIKE 'MACHINETYPELOV%' AND ACAO NOT LIKE 'OPERATOR%';
 
 ---------------------------------------------------------------
 -- 5. DEPOIS (checklist)
