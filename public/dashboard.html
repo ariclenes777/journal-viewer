@@ -140,14 +140,7 @@ svg text{fill:var(--muted);font-size:10px}
         '<span class="status">' + (n === 0 ? 'TUDO OK' : (old > 0 ? 'ATRASADAS' : 'A AGUARDAR')) + '</span>');
       if (n > 0) det += '<details open><summary>SAP sem ACK por tipo de mensagem</summary><div class="panel scroll"><table><thead><tr><th>Tipo</th><th>Estado</th><th style="text-align:right">Mensagens</th><th>Mais antiga</th><th style="text-align:right">&gt; 1 h</th><th style="text-align:right">&gt; 24 h</th></tr></thead><tbody>' +
         rows.map(r => '<tr><td>' + esc(r.Tipo) + '</td><td>' + esc(r.Estado) + '</td><td class="n">' + fmtN(r.Mensagens) + '</td><td class="m">' + esc(String(r.MaisAntiga || '').replace('T', ' ').slice(0, 19)) + '</td><td class="n">' + fmtN(r.MaisDe1h) + '</td><td class="n">' + fmtN(r.MaisDe24h) + '</td></tr>').join('') + '</tbody></table></div>' +
-        '<p class="hint">Contadas todas as pendentes, independentemente do período. Se o nome do sistema SAP for diferente, vê o detalhe em "Pendentes de qualquer sistema" abaixo.</p></details>';
-      const other = rowsOf(a.sap, 1);
-      if (other.length) det += '<details><summary>Pendentes de qualquer sistema (confirmar o nome do SAP)</summary><div class="panel scroll"><table><thead><tr><th>Sistema</th><th>Origem</th><th style="text-align:right">Mensagens</th></tr></thead><tbody>' +
-        other.map(r => '<tr><td>' + esc(r.Sistema) + '</td><td>' + esc(r.Origem) + '</td><td class="n">' + fmtN(r.Mensagens) + '</td></tr>').join('') + '</tbody></table></div></details>';
-      const st = rowsOf(a.sap, 2);
-      det += '<details><summary>Estados de mensagem existentes</summary><div class="panel"><table><thead><tr><th>Id</th><th>Estado</th><th>Tratado como "sem ACK"</th></tr></thead><tbody>' +
-        st.map(r => '<tr><td class="m">' + esc(r.EstadoId) + '</td><td>' + esc(r.Estado) + '</td><td>' + (r.TratadoComoSemAck ? 'sim' : '') + '</td></tr>').join('') + '</tbody></table>' +
-        (st.some(r => r.TratadoComoSemAck) ? '' : '<p class="hint" style="color:var(--warn)">Nenhum estado se chama Sent/Enviado — diz-me qual destes é o certo.</p>') + '</div></details>';
+        '<p class="hint">Contadas todas as pendentes, independentemente do período.</p></details>';
     }
     // selos
     if (a.seals.error) h += failTile('CBS com selos errados', a.seals);
