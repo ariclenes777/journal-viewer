@@ -67,6 +67,9 @@ header{position:relative}
 [hidden]{display:none!important}
 .fbtn{display:inline-flex;align-items:center;gap:6px;padding:0 10px}
 #fbadge{min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--accent);color:var(--accent-ink);font-size:11px;font-weight:600;display:inline-grid;place-items:center}
+select{height:36px;padding:0 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
+.kpill{display:inline-block;padding:1px 9px;border-radius:99px;font-weight:600;font-size:12px;font-family:"IBM Plex Sans",sans-serif}
+.kpill.fit{background:var(--ok-bg,#e4f4ea);color:var(--ok,#17703a)} .kpill.unfit{background:var(--warn-bg,#fdf1d6);color:var(--warn,#8a5a00)}
 #fpanel{position:absolute;top:calc(100% + 6px);left:20px;right:20px;z-index:20;display:flex;flex-wrap:wrap;gap:12px 16px;align-items:end;padding:16px;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px rgba(10,30,40,.18)}
 @media (max-width:600px){#fpanel{left:8px;right:8px}}
 </style>
@@ -86,6 +89,7 @@ header{position:relative}
   <button id="csv" disabled>Exportar CSV</button>
   <div id="fpanel" hidden>
   <div class="field"><label for="text">Origem (SOURCELOCATIONBARCODE)</label><input type="search" id="text" placeholder="Vazio = todas"></div>
+  <div class="field"><label for="kind">Tipo de caixa</label><select id="kind"><option value="">Todas</option><option value="FIT">FIT (com Bag ID)</option><option value="UNFIT">UNFIT (sem Bag ID)</option></select></div>
   <div class="field"><label for="q">Filtrar nos resultados</label><input type="search" id="q" placeholder="Escreve para filtrar"></div>
   <label class="check"><input type="checkbox" id="auto"> Atualizar a cada 30 s</label>
   <button id="fclear">Limpar filtros</button>
@@ -135,7 +139,7 @@ header{position:relative}
       const r = await Progress.fetch(url);
       const data = await r.json();
       if (!r.ok) throw new Error(data.error || 'Erro desconhecido');
-      state.columns = data.columns; state.rows = data.rows;
+      prepare(data.columns, data.rows);
       state.date = start.split('-').reverse().join('-') + ' a ' + end.split('-').reverse().join('-');
       state.file = start + '_' + end; state.term = text;
       if (!state.columns.includes(state.sortCol)) state.sortCol = null;
@@ -145,11 +149,30 @@ header{position:relative}
     } finally { $('load').disabled = false; }
   }
 
+  // FIT = a caixa tem Bag ID (unidade de inventario 8, saco plastico); UNFIT = sem Bag ID.
+  // A mesma caixa pode vir numa linha com Bag ID e noutra sem: se alguma linha tem Bag ID, a caixa e FIT
+  // e a linha repetida sem Bag ID sai.
+  const boxKey = r => String(r.CONTAINERNUMBER) + '|' + String(r.TRACKINGSTARTDATETIME);
+  function prepare(columns, rows){
+    const fit = new Set(rows.filter(r => r.PlasticBagId != null && String(r.PlasticBagId).trim() !== '').map(boxKey));
+    state.rows = rows
+      .filter(r => (r.PlasticBagId != null && String(r.PlasticBagId).trim() !== '') || !fit.has(boxKey(r)))
+      .map(r => Object.assign({ Tipo: fit.has(boxKey(r)) ? 'FIT' : 'UNFIT' }, r));
+    state.columns = ['Tipo'].concat(columns.filter(c => c !== 'Tipo'));
+  }
+  function counts(rows){
+    const f = new Set(), u = new Set();
+    rows.forEach(r => (r.Tipo === 'FIT' ? f : u).add(boxKey(r)));
+    return { fit: f.size, unfit: u.size, noMsg: rows.filter(r => r.MessageId == null).length };
+  }
+
   function escapeHtml(s){ return String(s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 
   function applyView(){
     const q = $('q').value.trim().toLowerCase();
     let v = state.rows;
+    const kind = $('kind').value;
+    if (kind) v = v.filter(r => r.Tipo === kind);
     if (q) v = v.filter(row => state.columns.some(c => { const s = fmt(row[c]); return s && s.toLowerCase().includes(q); }));
     if (state.sortCol) {
       const c = state.sortCol, d = state.sortDir;
@@ -167,6 +190,8 @@ header{position:relative}
     applyView();
     const n = state.rows.length, m = state.view.length;
     let s = '<span>' + (m===n ? n + ' registos' : m + ' de ' + n + ' registos') + ' no período ' + state.date + (state.term ? ' com “' + escapeHtml(state.term) + '”' : '') + '</span>';
+    const k = counts(state.rows);
+    s += '<span><span class="kpill fit">FIT</span> ' + k.fit + ' caixas · <span class="kpill unfit">UNFIT</span> ' + k.unfit + ' caixas · ' + k.noMsg + ' linhas sem mensagem 007</span>';
     if (truncated) s += '<span class="warn">Resultado limitado aos primeiros ' + max + ' registos.</span>';
     setStatus(s);
     $('csv').disabled = m === 0;
@@ -187,6 +212,7 @@ header{position:relative}
       h += '<tr data-i="'+i+'">';
       state.columns.forEach(c => {
         const v = fmt(row[c]);
+        if (c === 'Tipo') { h += '<td><span class="kpill ' + (v === 'FIT' ? 'fit' : 'unfit') + '">' + escapeHtml(v) + '</span></td>'; return; }
         h += v===null ? '<td class="null">—</td>' : '<td'+(numeric[c]?' class="num"':'')+' title="'+escapeHtml(v)+'">'+(c==='ENTRY' ? hl(v) : escapeHtml(v))+'</td>';
       });
       h += '</tr>';
@@ -225,6 +251,7 @@ header{position:relative}
   $('close').onclick = ()=>$('dlg').close();
   $('dlg').addEventListener('click', e=>{ if (e.target===$('dlg')) $('dlg').close(); });
 
+  $('kind').addEventListener('change', ()=>{ if (state.rows.length) render(); });
   let t; $('q').addEventListener('input', ()=>{ clearTimeout(t); t=setTimeout(()=>{ if(state.rows.length) render(); },150); });
   $('load').onclick = load;
   ['start','end','text'].forEach(id => $(id).addEventListener('keydown', e => { if (e.key === 'Enter') load(); }));
@@ -249,7 +276,7 @@ header{position:relative}
 <script>
 (function(){
   const btn = document.getElementById('fbtn'), panel = document.getElementById('fpanel'), badge = document.getElementById('fbadge');
-  const inputs = [].slice.call(panel.querySelectorAll('input'));
+  const inputs = [].slice.call(panel.querySelectorAll('input, select'));
   function update(){
     const n = inputs.filter(i => i.type === 'checkbox' ? i.checked : i.value.trim() !== '').length;
     badge.textContent = n; badge.hidden = !n;
@@ -262,7 +289,7 @@ header{position:relative}
   panel.addEventListener('click', e => {
     if (e.target.id === 'clear') setTimeout(update, 0);
     if (e.target.id === 'fclear') {
-      inputs.forEach(i => { if (i.type === 'checkbox') { i.checked = false; i.dispatchEvent(new Event('change', { bubbles: true })); } else { i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); } });
+      inputs.forEach(i => { if (i.type === 'checkbox') { i.checked = false; i.dispatchEvent(new Event('change', { bubbles: true })); } else { i.value = ''; i.dispatchEvent(new Event(i.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true })); } });
       update();
     }
   });
