@@ -4,205 +4,520 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Dashboard · Resumo das operações</title>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<!--
+  Desenho (skill dashboard-design)
+  Pergunta: as operações do período estão bem, e o que precisa de ação?
+  Números: depósitos e montante · levantamentos e montante · Post Processing FIT/UNFIT · movimentos CNR→REC e REC→COR.
+  Problemas (regra → ação):
+    SAP sem ACK > 0 (aviso), alguma > 24 h (grave)      → lista por tipo, link para Pesquisar mensagens
+    CBS com selos errados > 0 (grave)                    → lista, cada CBS abre "Selos da CBS"
+    Contentores recebidos sem CBS > 0 (grave)            → depósitos com pendências, cada um abre a Reconciliação
+    Contentores por receber > 0 (aviso)                  → idem
+  Desvios ao padrão da skill:
+    - Datas com <input type="date"> nativo (sem calendário em popover) para não acrescentar uma biblioteca.
+    - Tooltips das tiles com o atributo title; o gráfico tem tooltip próprio.
+    - Tokens do tema do projeto (theme.css), não os da skill: o sistema do projeto tem prioridade.
+-->
 <style>
 :root{--bg:#0b0f14;--surface:#111820;--ink:#d6e2ee;--muted:#7d8fa1;--line:#1f2a36;--accent:#38bdf8;--accent-ink:#04121c;--hover:#16212b;--err:#ff7b72;--err-bg:#2d1618;--ok:#3ddc97;--ok-bg:#0f2a20;--warn:#e3b341;--warn-bg:#2b2410}
+:root{--ink-2:color-mix(in srgb,var(--ink) 72%,var(--surface));--soft:color-mix(in srgb,var(--ink) 5%,var(--surface));--hair:color-mix(in srgb,var(--line) 85%,transparent);--tip:#1f2833}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "IBM Plex Sans",system-ui,sans-serif;padding:0 0 40px}
-header{display:flex;flex-wrap:wrap;gap:12px 14px;align-items:end;padding:14px 20px;background:var(--surface);border-bottom:1px solid var(--line)}
-header a{color:var(--accent);text-decoration:none;align-self:center}
-h1{margin:0 8px 0 0;font-size:20px;font-weight:600;align-self:center}
-.field{display:flex;flex-direction:column;gap:4px}.field label{font-size:12px;color:var(--muted)}
-input{height:36px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
-button{height:36px;padding:0 14px;border:1px solid var(--accent);border-radius:6px;background:var(--accent);color:var(--accent-ink);font:inherit;font-weight:500;cursor:pointer}
-button.ghost{background:transparent;color:var(--accent)}
-button:disabled{opacity:.5}
-:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-main{max-width:1180px;margin:0 auto;padding:16px 20px}
-#msg .err{background:var(--err-bg);color:var(--err);padding:10px 14px;border-radius:8px;margin-bottom:12px}
-h2{font-size:13px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin:26px 0 10px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
-.tile{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px 18px;border-left:5px solid var(--line)}
-.tile .l{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
-.tile .big{font-size:38px;font-weight:600;letter-spacing:-.02em;line-height:1.1;margin:4px 0 2px;font-variant-numeric:tabular-nums}
-.tile .sub{font-size:14px;color:var(--muted)}.tile .sub b{color:var(--ink);font-weight:600}
-.tile.ok{border-left-color:var(--ok)}.tile.bad{border-left-color:var(--err);background:linear-gradient(0deg,var(--err-bg),var(--err-bg)) }
-.tile.warn{border-left-color:var(--warn)}.tile.dep{border-left-color:var(--accent)}.tile.na{border-left-color:var(--muted)}
-.tile.ok .big{color:var(--ok)}.tile.bad .big{color:var(--err)}.tile.warn .big{color:var(--warn)}
-.tile .err{color:var(--err);font-size:13px;margin-top:6px;word-break:break-word}
-.status{display:inline-block;margin-top:6px;font-size:12px;font-weight:600;padding:2px 10px;border-radius:99px}
-.ok .status{background:var(--ok-bg);color:var(--ok)}.bad .status{background:var(--err);color:#1a0b0a}.warn .status{background:var(--warn-bg);color:var(--warn)}
-.panel{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-top:10px}
-details{margin-top:10px}summary{cursor:pointer;color:var(--accent);padding:4px 0}
+html,body{background:var(--bg)}
+body{margin:0;color:var(--ink);font:14px/1.45 "IBM Plex Sans",system-ui,sans-serif;font-feature-settings:"tnum" 1;padding:0 0 48px;-webkit-font-smoothing:antialiased}
+.num,.v,td.n,.big{font-variant-numeric:tabular-nums}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
+a{color:inherit}
+
+/* barra */
+.top{position:sticky;top:0;z-index:30;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--hair)}
+.top .in{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:12px 28px}
+.back{color:var(--muted);text-decoration:none;font-size:13px}
+.back:hover{color:var(--ink)}
+.title{font-size:18px;font-weight:600;letter-spacing:-.01em;margin:0 6px 0 2px}
+.grow{flex:1}
+.seg{display:inline-flex;background:var(--soft);border:1px solid var(--hair);border-radius:10px;padding:3px;gap:2px}
+.seg button{height:28px;padding:0 12px;border:0;border-radius:7px;background:transparent;color:var(--ink-2);font:500 13px "IBM Plex Sans",sans-serif;cursor:pointer;white-space:nowrap}
+.seg button:hover{color:var(--ink)}
+.seg button[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:0 0 0 1px var(--hair),0 1px 2px rgb(0 0 0 / .15)}
+.range{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 6px 0 10px;border:1px solid var(--hair);border-radius:10px;background:var(--surface)}
+.range input{height:28px;border:0;background:transparent;color:var(--ink);font:13px "IBM Plex Sans",sans-serif;color-scheme:dark;width:122px}
+html[data-theme="light"] .range input{color-scheme:light}
+.range span{color:var(--muted);font-size:12px}
+.btn{height:36px;padding:0 14px;border:1px solid var(--hair);border-radius:10px;background:var(--surface);color:var(--ink);font:500 13px "IBM Plex Sans",sans-serif;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.btn:hover{background:var(--hover)}
+.btn:disabled{opacity:.5;cursor:default}
+.pill{display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 10px;border-radius:99px;border:1px solid var(--hair);color:var(--muted);font-size:12px;white-space:nowrap}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--ok)}
+.pill.busy .dot{background:var(--warn);animation:pulse 1s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.pill.busy .dot{animation:none}}
+
+main{padding:20px 28px 0;display:flex;flex-direction:column;gap:20px;transition:opacity .15s}
+main.stale{opacity:.45;pointer-events:none}
+.note{padding:10px 14px;border-radius:10px;background:var(--err-bg);color:var(--err);font-size:13px}
+.sec{display:flex;align-items:baseline;gap:10px;margin:4px 0 -8px}
+.sec h2{margin:0;font-size:12px;font-weight:500;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
+.sec .sub{font-size:12px;color:var(--muted)}
+.card{background:var(--surface);border:1px solid var(--hair);border-radius:14px}
+
+/* atenção */
+.att{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.a{padding:14px 16px 12px;display:flex;flex-direction:column;gap:2px;min-height:118px;position:relative}
+.a .lab{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;color:var(--ink-2)}
+.a .big{font-size:30px;font-weight:600;letter-spacing:-.03em;line-height:1.15;color:var(--ink-2);margin-top:4px}
+.a .facts{font-size:12px;color:var(--muted);min-height:18px}
+.a .row{display:flex;align-items:center;justify-content:space-between;margin-top:auto;padding-top:8px}
+.chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 9px;border-radius:99px;font-size:11px;font-weight:600;letter-spacing:.02em;white-space:nowrap}
+.chip.ok{background:var(--soft);color:var(--muted)}
+.chip.ok::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--ok)}
+.chip.warn{background:var(--warn-bg);color:var(--warn)}
+.chip.bad{background:var(--err-bg);color:var(--err)}
+.chip.na{background:var(--soft);color:var(--muted)}
+.a.warn{border-color:color-mix(in srgb,var(--warn) 45%,var(--hair))}
+.a.bad{border-color:color-mix(in srgb,var(--err) 55%,var(--hair));background:linear-gradient(180deg,color-mix(in srgb,var(--err) 7%,var(--surface)),var(--surface) 70%)}
+.a.warn .big{color:var(--warn)} .a.bad .big{color:var(--err)}
+.a.ok .big{color:var(--ink-2)}
+.link{border:0;background:none;color:var(--accent);font:500 12px "IBM Plex Sans",sans-serif;cursor:pointer;padding:4px 0}
+.link:hover{text-decoration:underline}
+.a[aria-expanded="true"]{box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 45%,transparent)}
+.panel{padding:6px 6px 8px}
+.panel .ph{display:flex;justify-content:space-between;align-items:center;padding:8px 10px 6px}
+.panel .ph b{font-weight:500;font-size:13px}
+
+/* KPI */
+.kpi{display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
+.k{padding:16px 18px;border-right:1px solid var(--hair);min-width:0}
+.k:last-child{border-right:0}
+.k .lab{font-size:13px;color:var(--ink-2);display:flex;justify-content:space-between;gap:8px}
+.k .lab i{font-style:normal;color:var(--muted);font-size:12px}
+.k .v{font-size:30px;font-weight:600;letter-spacing:-.03em;line-height:1.15;margin:6px 0 4px;white-space:nowrap}
+.k .v small{font-size:13px;font-weight:500;color:var(--muted);letter-spacing:0;margin-left:4px}
+.k .d{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.k .d b{font-weight:500;color:var(--ink-2)}
+.share{display:flex;height:6px;border-radius:99px;overflow:hidden;background:var(--line);margin:10px 0 6px}
+.share span:first-child{background:var(--accent)} .share span:last-child{background:color-mix(in srgb,var(--accent) 30%,var(--surface))}
+.leg{display:flex;justify-content:space-between;font-size:12px;color:var(--muted)}
+.leg b{color:var(--ink-2);font-weight:500}
+
+/* gráfico + listas */
+.duo{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:12px}
+.trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.ch{padding:16px 18px 10px}
+.ch .hd{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.ch .hd .lab{font-size:13px;color:var(--ink-2)}
+.ch .hd .v{font-size:24px;font-weight:600;letter-spacing:-.02em;margin-top:2px}
+.chips{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+.chips b{color:var(--ink-2);font-weight:500;margin-left:4px}
+.plot{position:relative;margin-top:10px}
+.plot svg{display:block;width:100%;height:220px;overflow:visible}
+.plot .ax{fill:var(--muted);font:11px "IBM Plex Sans",sans-serif}
+.plot .grid{stroke:var(--line);stroke-width:1}
+.plot .bar{fill:color-mix(in srgb,var(--accent) 24%,var(--surface))}
+.plot .cap{fill:var(--accent)}
+.plot .col{fill:transparent;cursor:default}
+.plot .col:hover+.hl,.plot .hl.on{opacity:1}
+.plot .hl{fill:none;stroke:color-mix(in srgb,var(--accent) 55%,transparent);stroke-width:1;opacity:0;pointer-events:none}
+.plot .part{fill:color-mix(in srgb,var(--accent) 10%,var(--surface));stroke:var(--accent);stroke-dasharray:3 3}
+.tip{position:absolute;pointer-events:none;background:var(--tip);color:#fff;border-radius:10px;padding:8px 10px;font-size:12px;box-shadow:0 12px 32px -8px rgb(0 0 0 / .4);transform:translate(-50%,-100%);white-space:nowrap;display:none;z-index:5}
+.tip b{display:block;font-size:16px;font-weight:600}
+.tip span{color:#b7c3cf}
+.empty{display:grid;place-items:center;height:220px;color:var(--muted);font-size:13px;text-align:center}
+
+.list{padding:14px 10px 10px}
+.list .lh{display:flex;justify-content:space-between;padding:0 8px 8px;font-size:13px;color:var(--ink-2)}
+.list .lh i{font-style:normal;font-size:12px;color:var(--muted)}
+.li{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto 52px;gap:10px;align-items:center;height:40px;padding:0 8px 6px;border-radius:8px;text-decoration:none;color:inherit}
+.li:hover{background:var(--soft)}
+.li .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.li .nm i{font-style:normal;color:var(--muted);margin:0 4px}
+.li .val{text-align:right;font-variant-numeric:tabular-nums}
+.li .pct{text-align:right;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.li .tr{position:absolute;left:8px;right:8px;bottom:5px;height:3px;border-radius:99px;background:color-mix(in srgb,var(--line) 70%,transparent)}
+.li .tr span{display:block;height:100%;border-radius:99px;background:color-mix(in srgb,var(--accent) 75%,transparent)}
+.li:hover .tr span{background:var(--accent)}
+.li.warn .tr span{background:var(--warn)} .li.bad .tr span{background:var(--err)}
+.none{padding:18px 8px;color:var(--muted);font-size:13px}
+
 table{width:100%;border-collapse:collapse}
-th,td{padding:7px 8px;text-align:left;border-bottom:1px solid var(--line)}
+th,td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--hair);white-space:nowrap}
 th{font-size:12px;color:var(--muted);font-weight:500}
-td.n{text-align:right;font-family:"IBM Plex Mono",monospace}
-td.m{font-family:"IBM Plex Mono",monospace}
-.scroll{overflow:auto;max-height:420px}
-.bar{height:8px;border-radius:4px;background:var(--accent);min-width:2px}
-.hint{color:var(--muted);font-size:12px;margin:6px 0 0}
-.flow{display:flex;align-items:center;gap:8px;font-weight:600;font-size:15px}.flow i{color:var(--accent);font-style:normal}
-svg text{fill:var(--muted);font-size:10px}
+td.n,th.n{text-align:right}
+td.m{font-family:"IBM Plex Mono",monospace;font-size:13px}
+tr:last-child td{border-bottom:0}
+.scroll{overflow:auto;max-height:360px}
+.hot{color:var(--err)} .mid{color:var(--warn)}
+.skel{background:linear-gradient(90deg,var(--soft),var(--hover),var(--soft));background-size:200% 100%;animation:sh 1.2s linear infinite;border-radius:6px;color:transparent!important}
+@keyframes sh{to{background-position:-200% 0}}
+@media (prefers-reduced-motion:reduce){.skel{animation:none}main{transition:none}}
+
+html[data-theme] main#main{max-width:none}
+@media (max-width:1180px){.att{grid-template-columns:repeat(2,minmax(0,1fr))}.kpi{grid-template-columns:repeat(3,minmax(0,1fr))}.k:nth-child(3){border-right:0}.k:nth-child(n+4){border-top:1px solid var(--hair)}.duo,.trio{grid-template-columns:1fr}}
+@media (max-width:640px){.top .in,main{padding-left:14px;padding-right:14px}.att{grid-template-columns:1fr 1fr}.a{min-height:104px}.a .big{font-size:26px}.kpi{grid-template-columns:1fr 1fr}.k{border-right:0;border-top:1px solid var(--hair)}.k:nth-child(-n+2){border-top:0}.k:nth-child(odd){border-right:1px solid var(--hair)}.k:nth-child(5){grid-column:1/-1;border-right:0}.k .v{font-size:24px}.range input{width:112px}.title{width:100%;font-size:17px}.top{position:static}.top .in{gap:8px}.grow{display:none}}
 </style>
 <script src="/progress.js"></script>
 <script src="/theme.js"></script>
 <link rel="stylesheet" href="/theme.css">
 </head>
 <body>
-<header>
-  <a href="/">← Início</a>
-  <h1>Resumo das operações</h1>
-  <div class="field"><label for="start">De</label><input type="date" id="start"></div>
-  <div class="field"><label for="end">Até</label><input type="date" id="end"></div>
-  <button id="go">Atualizar</button>
-  <button class="ghost" data-days="0">Hoje</button><button class="ghost" data-days="6">7 dias</button><button class="ghost" data-days="29">30 dias</button><button class="ghost" id="all" title="Desde o primeiro até ao último depósito ou levantamento na base de dados">Tudo</button>
-</header>
-<main>
+<div class="top"><div class="in">
+  <a class="back" href="/">← Início</a>
+  <h1 class="title">Resumo das operações</h1>
+  <div class="seg" role="group" aria-label="Período">
+    <button data-p="0">Hoje</button><button data-p="6">7 dias</button><button data-p="29">30 dias</button><button data-p="all">Tudo</button>
+  </div>
+  <label class="range"><input type="date" id="start" aria-label="De"><span>–</span><input type="date" id="end" aria-label="Até"></label>
+  <button class="btn" id="go" title="Atualizar">↻ Atualizar</button>
+  <span class="grow"></span>
+  <span class="pill" id="upd"><span class="dot"></span><span id="updt">—</span></span>
+</div></div>
+
+<main id="main">
   <div id="msg" role="status" aria-live="polite"></div>
 
-  <h2>Atenção · precisa de ação</h2>
-  <div class="grid" id="alerts"></div>
-  <div id="alertDetails"></div>
+  <div class="sec"><h2>Precisa de ação</h2></div>
+  <div class="att" id="att"></div>
+  <div id="attPanel"></div>
 
-  <h2>Depósitos e levantamentos</h2>
-  <div class="grid" id="money"></div>
-  <details><summary>Ver por estado</summary><div class="panel scroll"><table><thead><tr><th>Tipo</th><th>Estado</th><th style="text-align:right">Quantidade</th><th style="text-align:right">Montante</th></tr></thead><tbody id="states"></tbody></table></div></details>
+  <div class="sec"><h2>Depósitos e levantamentos</h2><span class="sub" id="cmpLabel"></span></div>
+  <div class="card kpi" id="kpi"></div>
 
-  <h2>Movimentos de stock</h2>
-  <div class="grid" id="flows"></div>
-  <details><summary>Ver todas as rotas</summary><div class="panel scroll"><table><thead><tr><th>Origem</th><th>Destino</th><th style="text-align:right">Movimentos</th><th style="text-align:right">Contentores</th><th style="width:30%"></th></tr></thead><tbody id="routes"></tbody></table></div></details>
+  <div class="sec"><h2>Movimentos de stock</h2></div>
+  <div class="duo">
+    <div class="card ch">
+      <div class="hd">
+        <div><div class="lab">Movimentos por dia</div><div class="v" id="movTotal">—</div></div>
+        <div class="chips" id="movChips"></div>
+      </div>
+      <div class="plot" id="plot"><div class="empty">—</div></div>
+    </div>
+    <div class="card list" id="routes"></div>
+  </div>
 
-  <h2>Por dia</h2>
-  <div class="panel"><div class="scroll" id="trend"></div></div>
-  <p class="hint">Montantes = soma de DECLAREDAMOUNT ÷ 10 000 (depósitos) e do montante da encomenda ÷ 10 000 (levantamentos). Movimentos vêm das mensagens 007.</p>
+  <div class="sec"><h2>Detalhe</h2></div>
+  <div class="trio">
+    <div class="card list" id="depStates"></div>
+    <div class="card list" id="wdStates"></div>
+    <div class="card list" id="pending"></div>
+  </div>
 </main>
+
 <script>
 (function(){
-  const PINNED = [['CNR','REC'], ['REC','COR']];   // fluxos em destaque (storageType origem -> destino)
+  const PINNED = [['CNR','REC'], ['REC','COR']];   // fluxos em destaque (origem -> destino)
+  const MAX_FLOW_DAYS = 366;                       // movimentos de stock: consulta pesada, ate 1 ano
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-  const fmtN = n => Number(n || 0).toLocaleString('pt-PT');
-  const fmtM = n => Number(n || 0).toLocaleString('pt-PT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const ymd = d => new Date(d.getTime() - d.getTimezoneOffset()*60000).toISOString().slice(0,10);
-  const dm = s => s.slice(8,10) + '-' + s.slice(5,7);
+  const nf = new Intl.NumberFormat('pt-PT');
+  const n0 = v => nf.format(Math.round(Number(v) || 0));
+  const m2 = v => Number(v || 0).toLocaleString('pt-PT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  // compacto: trunca, nunca arredonda para cima (999 999 -> 999,9 mil)
+  function compact(v){
+    v = Number(v) || 0; const a = Math.abs(v), s = v < 0 ? '-' : '';
+    const t = (x, d) => (Math.floor(x * 10) / 10).toLocaleString('pt-PT', { maximumFractionDigits: 1 }) + d;
+    if (a >= 1e9) return s + t(a / 1e9, ' mM');
+    if (a >= 1e6) return s + t(a / 1e6, ' M');
+    if (a >= 1e4) return s + t(a / 1e3, ' mil');
+    return s + nf.format(Math.floor(a));
+  }
+  const ymd = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const dmy = s => s.slice(8, 10) + '-' + s.slice(5, 7) + '-' + s.slice(0, 4);
+  const dm = s => s.slice(8, 10) + '/' + s.slice(5, 7);
+  const addDays = (s, k) => { const d = new Date(s + 'T00:00:00'); d.setDate(d.getDate() + k); return ymd(d); };
+  const days = (a, b) => Math.round((new Date(b + 'T00:00:00') - new Date(a + 'T00:00:00')) / 86400000) + 1;
   const rowsOf = (sec, i) => (sec && sec.sets && sec.sets[i]) ? sec.sets[i].rows : [];
   const sum = (a, k) => a.reduce((s, x) => s + (Number(x[k]) || 0), 0);
+  const getJson = url => Progress.fetch(url).then(async r => { const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Erro'); return d; });
 
-  function setRange(days){ const t = new Date(), w = new Date(); w.setDate(w.getDate() - days); $('start').value = ymd(w); $('end').value = ymd(t); }
-  setRange(0);
-  document.querySelectorAll('[data-days]').forEach(b => b.onclick = () => { setRange(+b.dataset.days); load(); });
-  // Tudo: toda a base de dados (primeiro e ultimo deposito ou levantamento)
-  $('all').onclick = async () => {
-    $('msg').textContent = 'A procurar o período com dados…';
-    try {
-      const r = await Progress.fetch('/api/range'); const d = await r.json();
-      if (!r.ok || d.error) throw new Error(d.error || 'Erro');
-      const x = rowsOf(d, 0)[0] || {};
-      if (!x.Primeiro) throw new Error('A base de dados não tem depósitos nem levantamentos.');
-      $('start').value = String(x.Primeiro).slice(0, 10); $('end').value = String(x.Ultimo).slice(0, 10);
-      load();
-    } catch (e) { $('msg').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
-  };
-  const MAX_FLOW_DAYS = 366;   // os movimentos de stock sao pesados: so ate 1 ano
-  const days = (a, b) => Math.round((new Date(b + 'T00:00:00') - new Date(a + 'T00:00:00')) / 86400000) + 1;
+  let preset = '0', reqId = 0, open = '', last = null;
 
-  const tile = (cls, label, big, sub, extra) => '<div class="tile ' + cls + '"><div class="l">' + label + '</div><div class="big">' + big + '</div><div class="sub">' + (sub || '') + '</div>' + (extra || '') + '</div>';
-  const failTile = (label, sec) => tile('na', label, '—', 'Não foi possível calcular', '<div class="err">' + esc(sec && sec.error || 'sem dados') + '</div>');
+  // ── Período ──
+  function setPreset(p){
+    preset = p;
+    document.querySelectorAll('.seg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.p === p)));
+  }
+  function setDays(k){ const t = ymd(new Date()); $('end').value = t; $('start').value = addDays(t, -k); }
+  document.querySelectorAll('.seg button').forEach(b => b.onclick = async () => {
+    setPreset(b.dataset.p);
+    if (b.dataset.p === 'all') {
+      try {
+        const d = await getJson('/api/range'); if (d.error) throw new Error(d.error);
+        const x = rowsOf(d, 0)[0] || {};
+        if (!x.Primeiro) throw new Error('A base de dados não tem depósitos nem levantamentos.');
+        $('start').value = String(x.Primeiro).slice(0, 10); $('end').value = String(x.Ultimo).slice(0, 10);
+      } catch (e) { $('msg').innerHTML = '<div class="note">' + esc(e.message) + '</div>'; return; }
+    } else setDays(+b.dataset.p);
+    load();
+  });
+  ['start','end'].forEach(id => $(id).addEventListener('change', () => setPreset('')));
+  $('go').onclick = () => load();
 
+  // ── Carregar ──
   async function load(){
     const start = $('start').value, end = $('end').value;
-    if (!start || !end || end < start) { $('msg').innerHTML = '<div class="err">Escolhe um período válido.</div>'; return; }
-    $('go').disabled = true; $('msg').textContent = 'A carregar…';
+    if (!start || !end || end < start) { $('msg').innerHTML = '<div class="note">Escolhe um período válido.</div>'; return; }
+    const id = ++reqId, n = days(start, end);
+    const pEnd = addDays(start, -1), pStart = addDays(pEnd, -(n - 1));
+    const withPrev = preset !== 'all';
+    $('main').classList.toggle('stale', !!last); $('upd').classList.add('busy'); $('updt').textContent = 'A atualizar…'; $('go').disabled = true;
+    if (!last) skeleton();
     try {
-      const [a, b] = await Promise.all([
-        Progress.fetch('/api/summary?start=' + start + '&end=' + end).then(async r => { const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Erro'); return d; }),
-        days(start, end) > MAX_FLOW_DAYS ? Promise.resolve({ rows: [], skipped: true }) :
-        Progress.fetch('/api/dashboard?start=' + start + '&end=' + end).then(async r => { const d = await r.json(); return r.ok ? d : { rows: [], error: d.error }; })
+      const [a, prev, b] = await Promise.all([
+        getJson('/api/summary?start=' + start + '&end=' + end),
+        withPrev ? getJson('/api/summary?parts=dw&start=' + pStart + '&end=' + pEnd).catch(() => null) : Promise.resolve(null),
+        n > MAX_FLOW_DAYS ? Promise.resolve({ rows: [], skipped: true })
+          : Progress.fetch('/api/dashboard?start=' + start + '&end=' + end).then(async r => { const d = await r.json(); return r.ok ? d : { rows: [], error: d.error }; })
       ]);
+      if (id !== reqId) return;          // uma resposta antiga nunca substitui uma mais recente
+      last = { a, prev, b, start, end, n, pStart, pEnd };
       $('msg').textContent = '';
-      renderAlerts(a); renderMoney(a); renderFlows(b, start, end);
-      if (b.error) $('msg').innerHTML = '<div class="err">Movimentos de stock: ' + esc(b.error) + '</div>';
-      if (b.skipped) $('flows').innerHTML = '<div class="tile na"><div class="l">Movimentos de stock</div><div class="big">—</div><div class="sub">Período com mais de ' + MAX_FLOW_DAYS + ' dias. Escolhe até 1 ano para ver os movimentos.</div></div>';
-    } catch (e) { $('msg').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
-    finally { $('go').disabled = false; }
+      render(last);
+      $('updt').textContent = 'Atualizado ' + new Date().toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' });
+    } catch (e) {
+      if (id !== reqId) return;
+      $('msg').innerHTML = '<div class="note">Não foi possível atualizar: ' + esc(e.message) + (last ? ' · a mostrar os últimos números' : '') + '</div>';
+      $('updt').textContent = last ? 'Desatualizado' : '—';
+    } finally {
+      if (id === reqId) { $('main').classList.remove('stale'); $('upd').classList.remove('busy'); $('go').disabled = false; }
+    }
   }
 
-  function renderAlerts(a){
-    let h = '', det = '';
-    // SAP sem ACK
-    if (a.sap.error) h += failTile('Mensagens SAP sem ACK', a.sap);
-    else {
-      const rows = rowsOf(a.sap, 0), n = sum(rows, 'Mensagens'), old = sum(rows, 'MaisDe24h'), h1 = sum(rows, 'MaisDe1h');
-      const cls = n === 0 ? 'ok' : (old > 0 ? 'bad' : 'warn');
-      h += tile(cls, 'Mensagens SAP sem ACK (estado Enviado)', fmtN(n),
-        n === 0 ? 'Todas confirmadas' : '<b>' + fmtN(h1) + '</b> há mais de 1 h · <b>' + fmtN(old) + '</b> há mais de 24 h',
-        '<span class="status">' + (n === 0 ? 'TUDO OK' : (old > 0 ? 'ATRASADAS' : 'A AGUARDAR')) + '</span>');
-      if (n > 0) det += '<details open><summary>SAP sem ACK por tipo de mensagem</summary><div class="panel scroll"><table><thead><tr><th>Tipo</th><th>Estado</th><th style="text-align:right">Mensagens</th><th>Mais antiga</th><th style="text-align:right">&gt; 1 h</th><th style="text-align:right">&gt; 24 h</th></tr></thead><tbody>' +
-        rows.map(r => '<tr><td>' + esc(r.Tipo) + '</td><td>' + esc(r.Estado) + '</td><td class="n">' + fmtN(r.Mensagens) + '</td><td class="m">' + esc(String(r.MaisAntiga || '').replace('T', ' ').slice(0, 19)) + '</td><td class="n">' + fmtN(r.MaisDe1h) + '</td><td class="n">' + fmtN(r.MaisDe24h) + '</td></tr>').join('') + '</tbody></table></div>' +
-        '<p class="hint">Contadas todas as pendentes, independentemente do período.</p></details>';
-    }
-    // selos
-    if (a.seals.error) h += failTile('CBS com selos errados', a.seals);
-    else {
-      const s = (rowsOf(a.seals, 0)[0]) || {}, bad = Number(s.CbsComErro || 0), nc = Number(s.CbsNaoConsecutivos || 0);
-      const cls = bad > 0 ? 'bad' : (nc > 0 ? 'warn' : 'ok');
-      const detail = bad === 0 ? 'Todos os selos das ' + fmtN(s.CbsComSelos) + ' CBS têm 16 dígitos' :
-        [s.PorCaraterEspecial ? '<b>' + fmtN(s.PorCaraterEspecial) + '</b> com caráter especial' : '', s.PorMenosDe16 ? '<b>' + fmtN(s.PorMenosDe16) + '</b> com menos de 16 dígitos' : '', s.PorMaisDe16 ? '<b>' + fmtN(s.PorMaisDe16) + '</b> com mais de 16 dígitos' : ''].filter(Boolean).join(' · ');
-      h += tile(cls, 'CBS com selos errados', fmtN(bad + nc), detail + (s.CbsSemSelos ? '<br>' + fmtN(s.CbsSemSelos) + ' CBS sem selos registados' : ''),
-        '<span class="status">' + (bad + nc === 0 ? 'SEM ERROS' : (bad ? 'VERIFICAR' : 'REVER')) + '</span>');
-      const list = rowsOf(a.seals, 1);
-      if (list.length) det += '<details open><summary>CBS com selos errados (' + fmtN(list.length) + (list.length >= 300 ? '+, mostradas as primeiras 300' : '') + ')</summary><div class="panel scroll"><table><thead><tr><th>CBS</th><th>Selo 1</th><th>Selo 2</th><th>Nº selos</th><th>Problema</th></tr></thead><tbody>' +
-        list.map(r => '<tr><td class="m">' + esc(r.Cbs) + '</td><td class="m">' + esc(r.Selo1) + '</td><td class="m">' + esc(r.Selo2) + '</td><td class="n">' + esc(r.NumSelos) + '</td><td style="color:' + (r.Grave ? 'var(--err)' : 'var(--warn)') + '">' + esc(r.Problema) + '</td></tr>').join('') + '</tbody></table></div>' +
-        '<p class="hint">Regra: cada selo tem de ter exatamente 16 dígitos, sem carateres especiais (ex.: ~). Para ver os selos de uma CBS, usa "Selos da CBS".</p></details>';
-    }
-    $('alerts').innerHTML = h; $('alertDetails').innerHTML = det;
+  function skeleton(){
+    const sk = '<span class="skel">000</span>';
+    $('att').innerHTML = [1,2,3,4].map(() => '<div class="card a"><div class="lab"><span class="skel">Carregar</span></div><div class="big">' + sk + '</div></div>').join('');
+    $('kpi').innerHTML = [1,2,3,4,5].map(() => '<div class="k"><div class="lab"><span class="skel">Carregar</span></div><div class="v">' + sk + '</div></div>').join('');
   }
 
-  function renderMoney(a){
-    let h = '', st = '';
-    if (a.deposits.error) h += failTile('Depósitos', a.deposits);
-    else {
-      const d = rowsOf(a.deposits, 0);
-      h += tile('dep', 'Depósitos', fmtN(sum(d, 'Depositos')), '<b>' + fmtM(sum(d, 'Montante')) + '</b> de montante · ' + fmtN(sum(d, 'Contentores')) + ' contentores');
-      rowsOf(a.deposits, 1).forEach(r => st += '<tr><td>Depósito</td><td>' + esc(r.Estado) + '</td><td class="n">' + fmtN(r.Depositos) + '</td><td class="n"></td></tr>');
-    }
-    if (a.withdrawals.error) h += failTile('Levantamentos', a.withdrawals);
-    else {
-      const w = rowsOf(a.withdrawals, 0), dg = rowsOf(a.withdrawals, 2)[0] || {};
-      h += tile('dep', 'Levantamentos', fmtN(sum(w, 'Levantamentos')), dg.ColunaMontante ? '<b>' + fmtM(sum(w, 'Montante')) + '</b> de montante' : 'Montante: coluna não encontrada em ORDERS (' + esc(dg.ColunasAmount || 'nenhuma coluna AMOUNT') + ')');
-      rowsOf(a.withdrawals, 1).forEach(r => st += '<tr><td>Levantamento</td><td>' + esc(r.Estado) + '</td><td class="n">' + fmtN(r.Levantamentos) + '</td><td class="n">' + (r.Montante == null ? '' : fmtM(r.Montante)) + '</td></tr>');
-    }
-    $('money').innerHTML = h; $('states').innerHTML = st || '<tr><td colspan="4" style="color:var(--muted)">Sem dados.</td></tr>';
+  // ── Render ──
+  function render(s){
+    renderAttention(s.a);
+    renderKpi(s);
+    renderFlows(s);
+    renderStates(s.a);
+    renderPending(s.a);
   }
 
-  function renderFlows(b, start, end){
-    const rows = (b.rows || []).map(x => ({ day: String(x.BusinessDate).slice(0,10), o: x.Origem, d: x.Destino, m: x.Movimentos, c: x.Contentores }));
+  // Precisa de ação: calmo quando está tudo bem; quente só no problema; ação ao lado
+  function attTile(key, label, value, cls, chip, facts, tip, action){
+    return '<div class="card a ' + cls + '" data-k="' + key + '"' + (open === key ? ' aria-expanded="true"' : '') + ' title="' + esc(tip) + '">' +
+      '<div class="lab"><span>' + esc(label) + '</span>' + chip + '</div>' +
+      '<div class="big">' + value + '</div><div class="facts">' + facts + '</div>' +
+      '<div class="row">' + (action || '<span></span>') + '</div></div>';
+  }
+  const chipOf = (cls, t) => '<span class="chip ' + cls + '">' + esc(t) + '</span>';
+  const errTile = (key, label, sec) => attTile(key, label, '—', 'na', chipOf('na', 'Erro'), '', 'Não foi possível calcular: ' + (sec && sec.error || 'sem dados'));
+
+  function renderAttention(a){
+    let h = '';
+    // SAP
+    if (!a.sap || a.sap.error) h += errTile('sap', 'SAP sem ACK', a.sap);
+    else {
+      const r = rowsOf(a.sap, 0), n = sum(r, 'Mensagens'), old = sum(r, 'MaisDe24h'), h1 = sum(r, 'MaisDe1h');
+      const cls = n === 0 ? 'ok' : old > 0 ? 'bad' : 'warn';
+      h += attTile('sap', 'SAP sem ACK', n0(n), cls, n === 0 ? chipOf('ok', 'OK') : chipOf(cls, old > 0 ? n0(old) + ' > 24 h' : n0(h1) + ' > 1 h'),
+        n ? n0(h1) + ' > 1 h · ' + n0(old) + ' > 24 h' : 'mensagens',
+        'Mensagens enviadas ao SAP sem confirmação (estado Enviado). Contadas todas as pendentes, sem filtro de datas.',
+        n ? '<button class="link" data-open="sap">' + (open === 'sap' ? 'Fechar' : 'Ver por tipo') + '</button>' : '');
+    }
+    // Selos
+    if (!a.seals || a.seals.error) h += errTile('seals', 'CBS com selos errados', a.seals);
+    else {
+      const x = rowsOf(a.seals, 0)[0] || {}, bad = Number(x.CbsComErro || 0);
+      const facts = bad ? [x.PorCaraterEspecial ? n0(x.PorCaraterEspecial) + ' caráter' : '', x.PorMenosDe16 ? n0(x.PorMenosDe16) + ' < 16 díg.' : '', x.PorMaisDe16 ? n0(x.PorMaisDe16) + ' > 16 díg.' : ''].filter(Boolean).join(' · ')
+                        : 'de ' + n0(x.CbsComSelos) + ' CBS';
+      h += attTile('seals', 'CBS com selos errados', n0(bad), bad ? 'bad' : 'ok', bad ? chipOf('bad', 'Verificar') : chipOf('ok', 'OK'), facts,
+        'Selo com caráter especial (ex.: ~) ou sem exatamente 16 dígitos. Verifica todas as CBS, sem filtro de datas.',
+        bad ? '<button class="link" data-open="seals">' + (open === 'seals' ? 'Fechar' : 'Ver CBS') + '</button>' : '');
+    }
+    // Operação dos depósitos do período
+    if (!a.ops || a.ops.error) { h += errTile('nocbs', 'Recebidos sem CBS', a.ops) + errTile('torec', 'Por receber', a.ops); }
+    else {
+      const o = rowsOf(a.ops, 0)[0] || {}, nc = Number(o.RecebidosSemCbs || 0), tr = Number(o.Notificados || 0) - Number(o.Recebidos || 0), not = Number(o.Notificados || 0);
+      const pend = rowsOf(a.ops, 1).length;
+      if (!not) {   // sem depositos no periodo: nao e um "tudo OK"
+        const nd = chipOf('na', 'Sem depósitos');
+        h += attTile('nocbs', 'Recebidos sem CBS', '—', 'na', nd, '', 'Sem contentores de depósitos neste período.');
+        h += attTile('torec', 'Por receber', '—', 'na', nd, '', 'Sem contentores de depósitos neste período.');
+      } else {
+      h += attTile('nocbs', 'Recebidos sem CBS', n0(nc), nc ? 'bad' : 'ok', nc ? chipOf('bad', 'Verificar') : chipOf('ok', 'OK'),
+        'de ' + n0(o.Recebidos) + ' recebidos',
+        'Contentores dos depósitos do período lidos na receção mas sem CBS (TRANSPORTREFERENCE vazia).',
+        nc ? '<a class="link" href="#pending">Ver depósitos</a>' : '');
+      h += attTile('torec', 'Por receber', n0(tr), tr ? 'warn' : 'ok', tr ? chipOf('warn', not ? Math.floor(tr / not * 100) + '%' : '') : chipOf('ok', 'OK'),
+        'de ' + n0(not) + ' notificados',
+        'Contentores dos depósitos do período notificados mas ainda sem leitura na receção (RECEIVINGCONTAINER).',
+        tr && pend ? '<a class="link" href="#pending">Ver depósitos</a>' : '');
+      }
+    }
+    $('att').innerHTML = h;
+    $('att').querySelectorAll('[data-open]').forEach(b => b.onclick = () => { open = open === b.dataset.open ? '' : b.dataset.open; renderAttention(last.a); });
+    renderAttPanel(a);
+  }
+
+  function renderAttPanel(a){
+    let h = '';
+    if (open === 'sap' && a.sap && !a.sap.error) {
+      const r = rowsOf(a.sap, 0);
+      h = '<div class="card panel"><div class="ph"><b>SAP sem ACK por tipo</b><a class="link" href="/messages">Pesquisar mensagens →</a></div><div class="scroll"><table><thead><tr><th>Tipo</th><th>Estado</th><th class="n">Mensagens</th><th>Mais antiga</th><th class="n">&gt; 1 h</th><th class="n">&gt; 24 h</th></tr></thead><tbody>' +
+        r.map(x => '<tr><td>' + esc(x.Tipo) + '</td><td>' + esc(x.Estado) + '</td><td class="n">' + n0(x.Mensagens) + '</td><td class="m">' + esc(String(x.MaisAntiga || '').replace('T', ' ').slice(0, 16)) + '</td><td class="n">' + n0(x.MaisDe1h) + '</td><td class="n' + (Number(x.MaisDe24h) ? ' hot' : '') + '">' + n0(x.MaisDe24h) + '</td></tr>').join('') +
+        '</tbody></table></div></div>';
+    }
+    if (open === 'seals' && a.seals && !a.seals.error) {
+      const r = rowsOf(a.seals, 1);
+      h = '<div class="card panel"><div class="ph"><b>CBS com selos errados' + (r.length >= 300 ? ' · primeiras 300' : '') + '</b><span class="sub" style="font-size:12px;color:var(--muted)">clique para abrir</span></div><div class="scroll"><table><thead><tr><th>CBS</th><th>Selo 1</th><th>Selo 2</th><th class="n">Selos</th><th>Problema</th></tr></thead><tbody>' +
+        r.map(x => '<tr><td class="m"><a class="link" style="font:inherit" href="/seals?codes=' + encodeURIComponent(x.Cbs) + '">' + esc(x.Cbs) + '</a></td><td class="m">' + esc(x.Selo1) + '</td><td class="m">' + esc(x.Selo2) + '</td><td class="n">' + esc(x.NumSelos) + '</td><td class="hot">' + esc(x.Problema) + '</td></tr>').join('') +
+        '</tbody></table></div></div>';
+    }
+    $('attPanel').innerHTML = h;
+  }
+
+  // KPI: número grande, baseline de uma palavra, explicação no tooltip
+  function delta(cur, prev, s){
+    if (prev == null) return '';
+    if (s.n === 1 && s.end === ymd(new Date())) return 'ontem <b>' + n0(prev) + '</b>';   // período por fechar: comparação neutra
+    if (Math.abs(prev) < 5) return 'era <b>' + n0(prev) + '</b>';
+    const p = (cur - prev) / prev * 100;
+    const t = Math.abs(p) > 999 ? '10×+' : (Math.abs(p) < 0.5 ? '±0%' : Math.round(Math.abs(p)) + '%');
+    return (p >= 0.5 ? '▲ ' : p <= -0.5 ? '▼ ' : '') + t + ' vs anterior';
+  }
+  function deltaM(cur, prev, s){
+    if (prev == null) return '';
+    if (s.n === 1 && s.end === ymd(new Date())) return 'ontem <b>' + compact(prev) + '</b>';
+    if (Math.abs(prev) < 1) return 'era <b>' + compact(prev) + '</b>';
+    const p = (cur - prev) / prev * 100;
+    const t = Math.abs(p) > 999 ? '10×+' : (Math.abs(p) < 0.5 ? '±0%' : Math.round(Math.abs(p)) + '%');
+    return (p >= 0.5 ? '▲ ' : p <= -0.5 ? '▼ ' : '') + t + ' vs anterior';
+  }
+  const kTile = (label, aside, value, d, tip) => '<div class="k" title="' + esc(tip) + '"><div class="lab"><span>' + esc(label) + '</span><i>' + (aside || '') + '</i></div><div class="v">' + value + '</div><div class="d">' + (d || '&nbsp;') + '</div></div>';
+  const kErr = (label, sec) => kTile(label, '', '—', '<span class="chip na">Erro</span>', 'Não foi possível calcular: ' + (sec && sec.error || 'sem dados'));
+
+  function renderKpi(s){
+    const a = s.a, p = s.prev;
+    $('cmpLabel').textContent = p ? dmy(s.start) + ' a ' + dmy(s.end) + ' · anterior ' + dmy(s.pStart) + ' a ' + dmy(s.pEnd) : dmy(s.start) + ' a ' + dmy(s.end);
+    let h = '';
+    if (a.deposits.error) h += kErr('Depósitos', a.deposits) + kErr('Montante depositado', a.deposits);
+    else {
+      const d = rowsOf(a.deposits, 0), pd = p && !p.deposits.error ? rowsOf(p.deposits, 0) : null;
+      const n = sum(d, 'Depositos'), m = sum(d, 'Montante'), c = sum(d, 'Contentores');
+      h += kTile('Depósitos', n0(c) + ' contentores', n0(n), delta(n, pd ? sum(pd, 'Depositos') : null, s), 'Depósitos criados no período (DEPOSIT.CREATEDDATETIME), sem invalidados.');
+      h += kTile('Montante depositado', 'AOA', compact(m), deltaM(m, pd ? sum(pd, 'Montante') : null, s), m2(m) + ' AOA · soma de DECLAREDAMOUNT ÷ 10 000 dos contentores de topo.');
+    }
+    if (a.withdrawals.error) h += kErr('Levantamentos', a.withdrawals) + kErr('Montante levantado', a.withdrawals);
+    else {
+      const w = rowsOf(a.withdrawals, 0), pw = p && !p.withdrawals.error ? rowsOf(p.withdrawals, 0) : null, dg = rowsOf(a.withdrawals, 2)[0] || {};
+      const n = sum(w, 'Levantamentos'), m = sum(w, 'Montante');
+      h += kTile('Levantamentos', '', n0(n), delta(n, pw ? sum(pw, 'Levantamentos') : null, s), 'Encomendas (ORDERS) submetidas no período (' + (dg.ColunaData || '?') + '), estado ≥ 0.');
+      h += kTile('Montante levantado', 'AOA', dg.ColunaMontante ? compact(m) : '—', dg.ColunaMontante ? deltaM(m, pw ? sum(pw, 'Montante') : null, s) : '', dg.ColunaMontante ? m2(m) + ' AOA · ' + dg.ColunaMontante + ' ÷ 10 000.' : 'Coluna de montante não encontrada em ORDERS.');
+    }
+    // Post Processing FIT / UNFIT
+    const o = a.ops && !a.ops.error ? rowsOf(a.ops, 2)[0] : null;
+    if (!a.ops || a.ops.error) h += kErr('Post Processing', a.ops);
+    else if (!o || o.Saltado) h += kTile('Post Processing', '', '—', 'até 92 dias', 'Caixas FIT / UNFIT: escolhe um período de até 92 dias.');
+    else {
+      const t = Number(o.Caixas || 0), f = Number(o.Fit || 0), u = Number(o.Unfit || 0), fp = t ? f / t * 100 : 0;
+      h += '<div class="k" title="Caixas que saíram de PostProcessing no período. FIT = com Bag ID (saco plástico, unidade 8); UNFIT = sem Bag ID."><div class="lab"><span>Post Processing</span><i>' + n0(t) + ' caixas</i></div>' +
+        '<div class="v">' + (t ? Math.floor(fp) + '%' : '—') + '<small>FIT</small></div>' +
+        (t ? '<div class="share"><span style="width:' + fp + '%"></span><span style="width:' + (100 - fp) + '%"></span></div><div class="leg"><span>FIT <b>' + n0(f) + '</b></span><span>UNFIT <b>' + n0(u) + '</b></span></div>' : '<div class="d">sem caixas</div>') + '</div>';
+    }
+    $('kpi').innerHTML = h;
+  }
+
+  // Movimentos: gráfico de barras (pálido + topo sólido), rotas como lista ordenada com barra de partilha
+  function niceMax(v){ if (v <= 4) return 4; const p = Math.pow(10, Math.floor(Math.log10(v))), f = v / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p; }
+  function renderFlows(s){
+    const b = s.b;
+    if (b.skipped || b.error) {
+      const why = b.skipped ? 'Escolhe um período até 1 ano para ver os movimentos.' : 'Não foi possível calcular os movimentos.';
+      $('movTotal').textContent = '—'; $('movChips').innerHTML = '';
+      $('plot').innerHTML = '<div class="empty" title="' + esc(b.error || '') + '">' + why + '</div>';
+      $('routes').innerHTML = '<div class="lh"><span>Rotas</span><i>movimentos</i></div><div class="none">—</div>';
+      return;
+    }
+    const rows = (b.rows || []).map(x => ({ day: String(x.BusinessDate).slice(0, 10), o: String(x.Origem), d: String(x.Destino), m: Number(x.Movimentos) || 0, c: Number(x.Contentores) || 0 }));
     const by = {};
     rows.forEach(x => { const k = x.o + '→' + x.d; const r = by[k] || (by[k] = { o: x.o, d: x.d, m: 0, c: 0 }); r.m += x.m; r.c += x.c; });
     const routes = Object.values(by).sort((p, q) => q.m - p.m);
-    const isPin = r => PINNED.some(p => p[0].toUpperCase() === String(r.o).toUpperCase() && p[1].toUpperCase() === String(r.d).toUpperCase());
     const total = sum(routes, 'm');
-    let h = PINNED.map(p => {
-      const r = routes.find(x => String(x.o).toUpperCase() === p[0] && String(x.d).toUpperCase() === p[1]);
-      return tile('dep', '<span class="flow">' + esc(p[0]) + ' <i>→</i> ' + esc(p[1]) + '</span>', fmtN(r ? r.m : 0), 'movimentos · ' + fmtN(r ? r.c : 0) + ' contentores');
-    }).join('');
-    const others = routes.filter(r => !isPin(r));
-    h += tile('na', 'Outros movimentos', fmtN(sum(others, 'm')), others.slice(0, 3).map(r => esc(r.o) + '→' + esc(r.d) + ': <b>' + fmtN(r.m) + '</b>').join('<br>') || 'nenhum');
-    $('flows').innerHTML = h;
-    const max = routes.length ? routes[0].m : 1;
-    $('routes').innerHTML = routes.map(r => '<tr><td>' + esc(r.o) + '</td><td>' + esc(r.d) + '</td><td class="n">' + fmtN(r.m) + '</td><td class="n">' + fmtN(r.c) + '</td><td><div class="bar" style="width:' + Math.max(1, r.m / max * 100) + '%"></div></td></tr>').join('') || '<tr><td colspan="5" style="color:var(--muted)">Sem movimentos neste período.</td></tr>';
-    // gráfico diário
-    const list = []; for (let d = new Date(start + 'T00:00:00'); ymd(d) <= end && list.length < 400; d.setDate(d.getDate() + 1)) list.push(ymd(d));
+    const pin = PINNED.map(p => routes.find(x => x.o.toUpperCase() === p[0] && x.d.toUpperCase() === p[1]) || { o: p[0], d: p[1], m: 0, c: 0 });
+    $('movTotal').textContent = n0(total);
+    const list = []; for (let d = s.start; d <= s.end && list.length < 400; d = addDays(d, 1)) list.push(d);
     const val = {}; rows.forEach(x => val[x.day] = (val[x.day] || 0) + x.m);
-    const mx = Math.max(1, ...list.map(d => val[d] || 0)), W = Math.max(600, list.length * 34), H = 160, pad = 22, bw = (W - 20) / list.length;
-    let s = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" role="img" aria-label="Movimentos por dia">';
-    list.forEach((d, i) => { const v = val[d] || 0, hh = (H - pad - 16) * v / mx, x = 10 + i * bw;
-      s += '<g><title>' + dm(d) + ': ' + v + '</title><rect x="' + (x + 3) + '" y="' + (H - pad - hh) + '" width="' + Math.max(2, bw - 6) + '" height="' + hh + '" rx="2" fill="var(--accent)"/>' + (v ? '<text x="' + (x + bw/2) + '" y="' + (H - pad - hh - 4) + '" text-anchor="middle">' + v + '</text>' : '') + '<text x="' + (x + bw/2) + '" y="' + (H - 6) + '" text-anchor="middle">' + dm(d) + '</text></g>'; });
-    $('trend').innerHTML = s + '</svg>';
+    const busiest = list.reduce((m, d) => (val[d] || 0) > (val[m] || 0) ? d : m, list[0]);
+    $('movChips').innerHTML = pin.map(p => '<span>' + esc(p.o) + ' → ' + esc(p.d) + '<b>' + n0(p.m) + '</b></span>').join('') +
+      (list.length > 1 ? '<span>Média/dia<b>' + n0(total / list.length) + '</b></span>' : '') +
+      (total && list.length > 1 ? '<span>Pico<b>' + dm(busiest) + '</b></span>' : '');
+    if (!total) $('plot').innerHTML = '<div class="empty">Sem movimentos neste período.</div>';
+    else { lastBars = [list, val, s.end === ymd(new Date())]; drawBars(...lastBars); }
+    // rotas
+    $('routes').innerHTML = '<div class="lh"><span>Rotas</span><i>movimentos · partilha</i></div>' + (routes.length ?
+      routes.slice(0, 8).map(r => { const sh = total ? r.m / total * 100 : 0;
+        return '<div class="li" title="' + esc(r.o + ' → ' + r.d + ': ' + n0(r.m) + ' movimentos, ' + n0(r.c) + ' contentores') + '"><span class="nm">' + esc(r.o) + '<i>→</i>' + esc(r.d) + '</span><span class="val">' + n0(r.m) + '</span><span class="pct">' + (sh < 0.1 ? '<0,1%' : sh.toLocaleString('pt-PT', { maximumFractionDigits: 1 }) + '%') + '</span><span class="tr"><span style="width:' + sh + '%"></span></span></div>'; }).join('') +
+      (routes.length > 8 ? '<div class="none">+ ' + (routes.length - 8) + ' rotas · ' + n0(sum(routes.slice(8), 'm')) + ' movimentos</div>' : '')
+      : '<div class="none">Sem movimentos neste período.</div>');
   }
-  $('go').onclick = load;
-  load();
+
+  let lastBars = null, rz;
+  window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (lastBars && $('plot').querySelector('svg')) drawBars(...lastBars); }, 120); });
+  function drawBars(list, val, partialLast){
+    const W = Math.max(280, Math.round($('plot').clientWidth || 1000)), H = 220, L = 38, R = 8, T = 10, B = 24, iw = W - L - R, ih = H - T - B;
+    const mx = niceMax(Math.max(1, ...list.map(d => val[d] || 0)));
+    const bw = iw / list.length, gap = Math.min(10, bw * 0.28);
+    const y = v => T + ih - ih * v / mx;
+    let s = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Movimentos por dia">';
+    for (let i = 0; i <= 4; i++) { const v = mx * i / 4, yy = y(v);
+      s += '<line class="grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + yy + '" y2="' + yy + '"/><text class="ax" x="' + (L - 8) + '" y="' + (yy + 4) + '" text-anchor="end">' + compact(v) + '</text>'; }
+    const step = Math.max(1, Math.ceil(list.length / Math.max(3, Math.min(7, Math.floor(W / 70)))));
+    list.forEach((d, i) => {
+      const v = val[d] || 0, x = L + i * bw, bx = x + gap / 2, w = Math.max(1.5, bw - gap), top = y(v), h = T + ih - top;
+      const part = partialLast && i === list.length - 1;
+      if (part) s += '<rect class="part" x="' + bx + '" y="' + top + '" width="' + w + '" height="' + Math.max(h, 1) + '" rx="3"/>';
+      else if (v) { s += '<rect class="bar" x="' + bx + '" y="' + top + '" width="' + w + '" height="' + h + '" rx="3"/>';
+        s += '<rect class="cap" x="' + bx + '" y="' + top + '" width="' + w + '" height="' + Math.min(4, h) + '" rx="2"/>'; }
+      s += '<rect class="col" data-i="' + i + '" x="' + x + '" y="' + T + '" width="' + bw + '" height="' + ih + '"><title>' + dmy(d) + ': ' + n0(v) + ' movimentos</title></rect>';
+      s += '<rect class="hl" x="' + (x + 1) + '" y="' + T + '" width="' + Math.max(1, bw - 2) + '" height="' + ih + '" rx="6"/>';
+      if (i % step === 0 || i === list.length - 1 && list.length <= 7) s += '<text class="ax" x="' + (x + bw / 2) + '" y="' + (H - 6) + '" text-anchor="middle"' + (part ? ' style="fill:var(--accent)"' : '') + '>' + dm(d) + '</text>';
+    });
+    s += '</svg><div class="tip" id="tip"></div>';
+    const plot = $('plot'); plot.innerHTML = s;
+    const tip = $('tip'), svg = plot.querySelector('svg');
+    svg.querySelectorAll('.col').forEach(c => {
+      c.addEventListener('mouseenter', () => {
+        const i = +c.dataset.i, d = list[i], r = svg.getBoundingClientRect(), pr = plot.getBoundingClientRect();
+        const cx = (L + (i + 0.5) * bw) / W * r.width + (r.left - pr.left), cy = y(val[d] || 0) / H * r.height;
+        tip.innerHTML = '<b>' + n0(val[d] || 0) + '</b><span>' + dmy(d) + (partialLast && i === list.length - 1 ? ' · em curso' : '') + '</span>';
+        tip.style.left = Math.min(Math.max(cx, 60), r.width - 60) + 'px'; tip.style.top = (cy - 8) + 'px'; tip.style.display = 'block';
+      });
+      c.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
+    });
+    plot.onmouseleave = () => { tip.style.display = 'none'; };
+  }
+
+  // Detalhe: estados como listas ordenadas
+  function stateList(title, rows, key, aside, tipFn){
+    const total = sum(rows, key);
+    return '<div class="lh"><span>' + esc(title) + '</span><i>' + aside + '</i></div>' + (rows.length ?
+      rows.slice().sort((p, q) => (Number(q[key]) || 0) - (Number(p[key]) || 0)).map(r => { const v = Number(r[key]) || 0, sh = total ? v / total * 100 : 0, inv = Number(r.EstadoId) < 0;
+        return '<div class="li' + (inv ? ' warn' : '') + '" title="' + esc(tipFn(r)) + '"><span class="nm">' + esc(r.Estado) + '</span><span class="val">' + n0(v) + '</span><span class="pct">' + (sh < 0.1 && v ? '<0,1%' : Math.round(sh) + '%') + '</span><span class="tr"><span style="width:' + sh + '%"></span></span></div>'; }).join('')
+      : '<div class="none">Sem registos neste período.</div>');
+  }
+  function renderStates(a){
+    $('depStates').innerHTML = a.deposits.error ? '<div class="lh"><span>Depósitos por estado</span></div><div class="none" title="' + esc(a.deposits.error) + '">—</div>'
+      : stateList('Depósitos por estado', rowsOf(a.deposits, 1), 'Depositos', 'quantidade · %', r => r.Estado + ' (id ' + r.EstadoId + '): ' + n0(r.Depositos) + ' depósitos');
+    $('wdStates').innerHTML = a.withdrawals.error ? '<div class="lh"><span>Levantamentos por estado</span></div><div class="none" title="' + esc(a.withdrawals.error) + '">—</div>'
+      : stateList('Levantamentos por estado', rowsOf(a.withdrawals, 1), 'Levantamentos', 'quantidade · %', r => r.Estado + ' (id ' + r.EstadoId + '): ' + n0(r.Levantamentos) + ' levantamentos' + (r.Montante == null ? '' : ', ' + m2(r.Montante) + ' AOA'));
+  }
+  function renderPending(a){
+    const el = $('pending');
+    if (!a.ops || a.ops.error) { el.innerHTML = '<div class="lh"><span>Depósitos com pendências</span></div><div class="none" title="' + esc(a.ops && a.ops.error || '') + '">—</div>'; return; }
+    const r = rowsOf(a.ops, 1);
+    el.innerHTML = '<div class="lh"><span>Depósitos com pendências</span><i>por receber · sem CBS · recebido</i></div>' + (r.length ?
+      r.map(x => { const nt = Number(x.Notificados) || 0, rc = Number(x.Recebidos) || 0, sc = Number(x.SemCbs) || 0, pr = Number(x.PorReceber) || 0, sh = nt ? rc / nt * 100 : 0;
+        return '<a class="li ' + (sc ? 'bad' : 'warn') + '" href="/deposit?ref=' + encodeURIComponent(x.Deposito) + '" title="' + esc(x.Deposito + ': ' + rc + ' de ' + nt + ' recebidos, ' + pr + ' por receber, ' + sc + ' recebidos sem CBS. Abrir a reconciliação.') + '"><span class="nm" style="font-family:IBM Plex Mono,monospace;font-size:13px">' + esc(x.Deposito) + '</span><span class="val"><span class="mid">' + n0(pr) + '</span> · <span class="' + (sc ? 'hot' : '') + '">' + n0(sc) + '</span></span><span class="pct">' + Math.floor(sh) + '%</span><span class="tr"><span style="width:' + sh + '%"></span></span></a>'; }).join('')
+      : '<div class="none">' + (Number((rowsOf(a.ops, 0)[0] || {}).Notificados) ? 'Todos os contentores do período recebidos e com CBS.' : 'Sem depósitos neste período.') + '</div>');
+  }
+
+  // arranque: Hoje
+  setPreset('0'); setDays(0); load();
 })();
 </script>
 </body>

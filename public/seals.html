@@ -128,6 +128,8 @@ th,td{padding:4px 10px;text-align:left;white-space:nowrap;border-bottom:1px soli
   $('clr').onclick = () => { $('codes').value = ''; $('out').innerHTML = ''; $('msg').textContent = ''; $('codes').focus(); };
   $('codes').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) go(); });
 })();
+  // ?codes=000801... abre ja com a CBS (usado pelo Dashboard)
+  (function(){ const c = new URLSearchParams(location.search).get('codes'); if (c) { document.getElementById('codes').value = c.split(',').join('\n'); document.getElementById('go').click(); } })();
 </script>
 </body>
 </html>

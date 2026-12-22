@@ -460,9 +460,14 @@ function Handle-DashSummary($ctx) {
   if (($d2 - $d1).TotalDays -gt 3700) { Send-Error $ctx 'Periodo demasiado longo (maximo 10 anos).' 400; return }
   $dep = Run-DashSql 'dash_deposits.sql' $d1 $d2
   $wd  = Run-DashSql 'dash_withdrawals.sql' $d1 $d2
-  $sap = Run-DashSql 'dash_sap.sql' $d1 $d2
-  $sl  = Run-DashSql 'dash_seals.sql' $d1 $d2
-  Send-Json $ctx ('{"start":' + (JStr $start) + ',"end":' + (JStr $end) + ',"deposits":' + $dep + ',"withdrawals":' + $wd + ',"sap":' + $sap + ',"seals":' + $sl + '}')
+  # parts=dw: so depositos e levantamentos (usado para o periodo anterior, sem repetir SAP e selos)
+  if ((Get-Qs $ctx 'parts') -eq 'dw') { $sap = 'null'; $sl = 'null'; $ops = 'null' }
+  else {
+    $sap = Run-DashSql 'dash_sap.sql' $d1 $d2
+    $sl  = Run-DashSql 'dash_seals.sql' $d1 $d2
+    $ops = Run-DashSql 'dash_ops.sql' $d1 $d2
+  }
+  Send-Json $ctx ('{"start":' + (JStr $start) + ',"end":' + (JStr $end) + ',"deposits":' + $dep + ',"withdrawals":' + $wd + ',"sap":' + $sap + ',"seals":' + $sl + ',"ops":' + $ops + '}')
 }
 function Handle-DashRange($ctx) {
   $t = Run-DashSql 'dash_range.sql' ([datetime]::Today) ([datetime]::Today)
