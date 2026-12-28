@@ -269,7 +269,7 @@ function Handle-Journal($ctx) {
   try {
     $conn.Open()
     $cmd = $conn.CreateCommand()
-    $cmd.CommandTimeout = 120
+    $cmd.CommandTimeout = 300
     $cmd.CommandText = $sql
     $p1 = $cmd.Parameters.Add('@strstartdate', [System.Data.SqlDbType]::Date); $p1.Value = $d1
     $p2 = $cmd.Parameters.Add('@strenddate', [System.Data.SqlDbType]::Date); $p2.Value = $d2
