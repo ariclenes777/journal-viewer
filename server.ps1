@@ -78,6 +78,7 @@ function Handle-Destructive($ctx, [string]$tool) {
     $ref = $ref -replace '\s', ''
     if ($ref -notmatch '^[A-Za-z0-9_,-]{1,255}$') { Send-Error $ctx 'Referencias invalidas. Usa so letras, numeros e virgulas.' 400; return }
   }
+  elseif ($tool -eq 'withdrawal') { if ($ref -notmatch '^[A-Za-z0-9_./-]{1,60}$') { Send-Error $ctx 'Referencia invalida.' 400; return } }
   elseif ($ref -notmatch '^[A-Za-z0-9_-]{1,30}$') { Send-Error $ctx 'Referencia invalida.' 400; return }
   $pfx = 'B'
   if ($tool -eq 'fixid') {
@@ -97,7 +98,7 @@ function Handle-Destructive($ctx, [string]$tool) {
     $t = $script:sim[$simKey]
     if (-not $t -or ((Get-Date) - $t).TotalMinutes -gt 30) { Send-Error $ctx 'Faz primeiro uma simulacao desta referencia (valida 30 minutos).' 400; return }
   }
-  $sqlFile = if ($tool -eq 'unallocate') { 'sql\unallocate_orders.sql' } elseif ($tool -eq 'fixid') { 'sql\fix_container_ids.sql' } else { 'sql\delete_deposit.sql' }
+  $sqlFile = if ($tool -eq 'unallocate') { 'sql\unallocate_orders.sql' } elseif ($tool -eq 'fixid') { 'sql\fix_container_ids.sql' } elseif ($tool -eq 'withdrawal') { 'sql\delete_withdrawal.sql' } else { 'sql\delete_deposit.sql' }
   $sql = Get-Content (Join-Path $root $sqlFile) -Raw -Encoding UTF8
   $sets = New-Object System.Text.StringBuilder
   $nSets = 0
@@ -109,6 +110,9 @@ function Handle-Destructive($ctx, [string]$tool) {
     $cmd.CommandText = $sql
     if ($tool -eq 'unallocate') {
       $a = $cmd.Parameters.Add('@ordRef', [System.Data.SqlDbType]::VarChar, 255); $a.Value = $ref
+    } elseif ($tool -eq 'withdrawal') {
+      $a = $cmd.Parameters.Add('@orderRef', [System.Data.SqlDbType]::VarChar, 60); $a.Value = $ref
+      $b = $cmd.Parameters.Add('@note', [System.Data.SqlDbType]::VarChar, 30); $b.Value = $note
     } else {
       $a = $cmd.Parameters.Add('@depositRef', [System.Data.SqlDbType]::VarChar, 30); $a.Value = $ref
       $b = $cmd.Parameters.Add('@note', [System.Data.SqlDbType]::VarChar, 30); $b.Value = $note
@@ -454,7 +458,8 @@ function Run-DashSql([string]$file, $d1, $d2) {
     return '{"error":' + (JStr $m) + '}'
   }
 }
-function Get-StaleRefs([int]$days) {
+function Get-StaleFile([string]$kind) { if ($kind -eq 'withdrawal') { 'sql\stale_withdrawals.sql' } else { 'sql\stale_deposits.sql' } }
+function Get-StaleRefs([string]$kind, [int]$days) {
   # referencias dos depositos pendentes (sem rececao) ha mais de $days dias - mesma regra da lista
   $set = New-Object 'System.Collections.Generic.HashSet[string]'
   $conn = New-Object System.Data.SqlClient.SqlConnection $cs.ConnectionString
@@ -462,7 +467,7 @@ function Get-StaleRefs([int]$days) {
     $conn.Open()
     $cmd = $conn.CreateCommand()
     $cmd.CommandTimeout = 120
-    $cmd.CommandText = Get-Content (Join-Path $root 'sql\stale_deposits.sql') -Raw -Encoding UTF8
+    $cmd.CommandText = Get-Content (Join-Path $root (Get-StaleFile $kind)) -Raw -Encoding UTF8
     $p1 = $cmd.Parameters.Add('@days', [System.Data.SqlDbType]::Int); $p1.Value = $days
     $r = $cmd.ExecuteReader()
     while ($r.Read()) { [void]$set.Add([string]$r.GetValue(0)) }
@@ -471,18 +476,21 @@ function Get-StaleRefs([int]$days) {
   return ,$set
 }
 
-function Invoke-DepositDelete([string]$ref, [string]$note, [bool]$commit) {
-  # corre sql\delete_deposit.sql para um deposito (transacao propria) e devolve so os totais
+function Invoke-RequestDelete([string]$kind, [string]$ref, [string]$note, [bool]$commit) {
+  # corre o script de apagar (deposito ou levantamento) para um pedido, numa transacao propria, e devolve so os totais
   $res = @{ ref = $ref; ok = $true; error = ''; del = 0; upd = 0 }
   try {
-    $sql = Get-Content (Join-Path $root 'sql\delete_deposit.sql') -Raw -Encoding UTF8
+    $file = if ($kind -eq 'withdrawal') { 'sql\delete_withdrawal.sql' } else { 'sql\delete_deposit.sql' }
+    $sql = Get-Content (Join-Path $root $file) -Raw -Encoding UTF8
     $conn = New-Object System.Data.SqlClient.SqlConnection $cs.ConnectionString
     try {
       $conn.Open()
       $cmd = $conn.CreateCommand()
       $cmd.CommandTimeout = 300
       $cmd.CommandText = $sql
-      $a = $cmd.Parameters.Add('@depositRef', [System.Data.SqlDbType]::VarChar, 30); $a.Value = $ref
+      if ($kind -eq 'withdrawal') { $a = $cmd.Parameters.Add('@orderRef', [System.Data.SqlDbType]::VarChar, 60) }
+      else { $a = $cmd.Parameters.Add('@depositRef', [System.Data.SqlDbType]::VarChar, 30) }
+      $a.Value = $ref
       $b = $cmd.Parameters.Add('@note', [System.Data.SqlDbType]::VarChar, 30); $b.Value = $note
       $c = $cmd.Parameters.Add('@commit', [System.Data.SqlDbType]::Bit); $c.Value = $commit
       $r = $cmd.ExecuteReader()
@@ -494,7 +502,8 @@ function Invoke-DepositDelete([string]$ref, [string]$note, [bool]$commit) {
           $cnt = 0
           while ($r.Read()) { $cnt++ }
           if ($label -match 'DELETE') { $res.del += $cnt }
-          elseif ($label -match '^(7|8|9|10|11|14|15|16|17|22)\.') { $res.upd += $cnt }
+          elseif ($kind -eq 'withdrawal' -and $label -match 'INVALIDATE|RELEASE|UPDATE') { $res.upd += $cnt }
+          elseif ($kind -ne 'withdrawal' -and $label -match '^(7|8|9|10|11|14|15|16|17|22)\.') { $res.upd += $cnt }
         }
       } while ($r.NextResult())
       $r.Close()
@@ -508,14 +517,16 @@ function Invoke-DepositDelete([string]$ref, [string]$note, [bool]$commit) {
 }
 
 function Handle-DeleteBatch($ctx) {
-  # apagar depositos pendentes em massa: simular todos -> confirmar "APAGAR n" -> gravar
+  # apagar pedidos pendentes em massa (depositos ou levantamentos): simular todos -> confirmar "APAGAR n" -> gravar
   # So aceita referencias que AINDA estao na lista de pendentes ha mais de N dias, e (ao gravar) simuladas ha menos de 30 min.
   $sr = New-Object IO.StreamReader($ctx.Request.InputStream, [Text.Encoding]::UTF8)
   $body = $sr.ReadToEnd() | ConvertFrom-Json
   $refs = @($body.refs | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ } | Select-Object -Unique)
   if ($refs.Count -lt 1) { Send-Error $ctx 'Nenhum pedido selecionado.' 400; return }
   if ($refs.Count -gt 200) { Send-Error $ctx 'Maximo 200 pedidos de cada vez.' 400; return }
-  foreach ($x in $refs) { if ($x -notmatch '^[A-Za-z0-9_-]{1,30}$') { Send-Error $ctx ('Referencia invalida: ' + $x) 400; return } }
+  $kind = if ([string]$body.kind -eq 'withdrawal') { 'withdrawal' } else { 'deposit' }
+  $rx = if ($kind -eq 'withdrawal') { '^[A-Za-z0-9_./-]{1,60}$' } else { '^[A-Za-z0-9_-]{1,30}$' }
+  foreach ($x in $refs) { if ($x -notmatch $rx) { Send-Error $ctx ('Referencia invalida: ' + $x) 400; return } }
   $days = 30
   if ([string]$body.days -match '^\d{1,4}$') { $days = [int]$body.days }
   if ($days -lt 1) { $days = 1 }
@@ -523,21 +534,21 @@ function Handle-DeleteBatch($ctx) {
   if ($commit) {
     $expect = 'APAGAR ' + $refs.Count
     if (([string]$body.confirm).Trim() -cne $expect) { Send-Error $ctx ('Escreve exatamente: ' + $expect) 400; return }
-    $missing = @($refs | Where-Object { $t = $script:sim["deposit|$_|B"]; -not $t -or ((Get-Date) - $t).TotalMinutes -gt 30 })
+    $missing = @($refs | Where-Object { $t = $script:sim["$kind|$_|B"]; -not $t -or ((Get-Date) - $t).TotalMinutes -gt 30 })
     if ($missing.Count) { Send-Error $ctx ('Simula primeiro (valido 30 minutos): ' + ($missing -join ', ')) 400; return }
   }
-  $stale = Get-StaleRefs $days
+  $stale = Get-StaleRefs $kind $days
   $logDir = Join-Path $root 'logs'
   if (-not (Test-Path $logDir)) { New-Item -ItemType Directory -Path $logDir | Out-Null }
-  $mode = 'DEPOSIT-LOTE-' + $(if ($commit) { 'COMMIT' } else { 'SIMULACAO' })
+  $mode = $kind.ToUpper() + '-LOTE-' + $(if ($commit) { 'COMMIT' } else { 'SIMULACAO' })
   $out = New-Object System.Collections.Generic.List[string]
   foreach ($x in $refs) {
     $note = ('Pendente ' + $x); if ($note.Length -gt 30) { $note = $note.Substring(0, 30) }
     if (-not $stale.Contains($x)) {
       $res = @{ ref = $x; ok = $false; error = ('Ja nao esta pendente ha mais de ' + $days + ' dias.'); del = 0; upd = 0 }
     } else {
-      $res = Invoke-DepositDelete $x $note $commit
-      if ($res.ok) { if ($commit) { $script:sim.Remove("deposit|$x|B") } else { $script:sim["deposit|$x|B"] = Get-Date } }
+      $res = Invoke-RequestDelete $kind $x $note $commit
+      if ($res.ok) { if ($commit) { $script:sim.Remove("$kind|$x|B") } else { $script:sim["$kind|$x|B"] = Get-Date } }
     }
     $st = if ($res.ok) { 'ok' } else { 'erro=' + $res.error }
     Add-Content (Join-Path $logDir 'delete-audit.log') ("{0:yyyy-MM-dd HH:mm:ss} | {1}\{2} | {3} | {4} | nota={5} | {6}" -f (Get-Date), $env:USERDOMAIN, $env:USERNAME, $mode, $x, $note, $st)
@@ -545,7 +556,7 @@ function Handle-DeleteBatch($ctx) {
     $out.Add('{"ref":' + (JStr $x) + ',"ok":' + $ok + ',"error":' + (JStr $res.error) + ',"del":' + $res.del + ',"upd":' + $res.upd + '}')
   }
   $cm = if ($commit) { 'true' } else { 'false' }
-  Send-Json $ctx ('{"committed":' + $cm + ',"days":' + $days + ',"results":[' + ($out -join ',') + ']}')
+  Send-Json $ctx ('{"committed":' + $cm + ',"kind":' + (JStr $kind) + ',"days":' + $days + ',"results":[' + ($out -join ',') + ']}')
 }
 
 function Handle-StaleDeposits($ctx) {
@@ -559,7 +570,8 @@ function Handle-StaleDeposits($ctx) {
     $conn.Open()
     $cmd = $conn.CreateCommand()
     $cmd.CommandTimeout = 120
-    $cmd.CommandText = Get-Content (Join-Path $root 'sql\stale_deposits.sql') -Raw -Encoding UTF8
+    $kind = if ((Get-Qs $ctx 'kind') -eq 'withdrawal') { 'withdrawal' } else { 'deposit' }
+    $cmd.CommandText = Get-Content (Join-Path $root (Get-StaleFile $kind)) -Raw -Encoding UTF8
     $p1 = $cmd.Parameters.Add('@days', [System.Data.SqlDbType]::Int); $p1.Value = $days
     $r = $cmd.ExecuteReader()
     $sets = New-Object System.Collections.Generic.List[string]
@@ -657,7 +669,7 @@ $script:sessions = @{}
 $script:authFails = 0
 $script:authLockUntil = [datetime]::MinValue
 $script:protPages = @('/delete', '/unallocate', '/fixid', '/postrestore')
-$script:protApis  = @('/api/delete', '/api/delete/stale', '/api/delete/batch', '/api/unallocate', '/api/fixid', '/api/messages/install', '/api/postrestore')
+$script:protApis  = @('/api/delete', '/api/delete/withdrawal', '/api/delete/stale', '/api/delete/batch', '/api/unallocate', '/api/fixid', '/api/messages/install', '/api/postrestore')
 
 function Write-AuthLog([string]$what) {
   $logDir = Join-Path $root 'logs'
@@ -853,6 +865,7 @@ while ($listener.IsListening) {
     elseif ($path -eq '/journal') { Send-File $ctx 'public\index.html' }
     elseif ($path -eq '/delete') { Send-File $ctx 'public\delete.html' }
     elseif ($path -eq '/api/delete' -and $ctx.Request.HttpMethod -eq 'POST') { Handle-Destructive $ctx 'deposit' }
+    elseif ($path -eq '/api/delete/withdrawal' -and $ctx.Request.HttpMethod -eq 'POST') { Handle-Destructive $ctx 'withdrawal' }
     elseif ($path -eq '/api/delete/stale') { Handle-StaleDeposits $ctx }
     elseif ($path -eq '/api/delete/batch' -and $ctx.Request.HttpMethod -eq 'POST') { Handle-DeleteBatch $ctx }
     elseif ($path -eq '/fixid') { Send-File $ctx 'public\fix_ids.html' }

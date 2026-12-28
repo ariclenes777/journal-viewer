@@ -70,8 +70,8 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--accent)}
   <div class="panel">
     <div class="steps"><span><b>1.</b> Simular</span><span>→</span><span><b>2.</b> Rever resultados</span><span>→</span><span><b>3.</b> Confirmar e gravar</span></div>
     <div class="row">
-      <div class="field"><label for="kind">Tipo de pedido</label><select id="kind"><option value="deposit">Depósito</option><option value="withdrawal" disabled>Levantamento (em breve)</option></select></div>
-      <div class="field"><label for="ref">Referência do depósito</label><input id="ref" maxlength="30" placeholder="Ex.: 00004099D" autocomplete="off"></div>
+      <div class="field"><label for="kind">Tipo de pedido</label><select id="kind"><option value="deposit">Depósito</option><option value="withdrawal">Levantamento</option></select></div>
+      <div class="field"><label for="ref" id="refLabel">Referência do depósito</label><input id="ref" maxlength="30" placeholder="Ex.: 00004099D" autocomplete="off"></div>
       <div class="field"><label for="note">Nota (máx. 30 caracteres, opcional)</label><input id="note" maxlength="30" placeholder="Issue 00004099D"></div>
       <button class="primary" id="sim">Simular (não grava)</button>
     </div>
@@ -79,7 +79,7 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--accent)}
 
   <div class="panel stale">
     <div class="hd">
-      <div><h2>Pendentes há muito tempo</h2><div class="sub" id="staleSub">Depósitos sem nenhum contentor recebido.</div></div>
+      <div><h2 id="staleTitle">Depósitos pendentes há muito tempo</h2><div class="sub" id="staleSub">Depósitos sem nenhum contentor recebido.</div></div>
       <div class="row">
         <div class="field"><label for="days">Pendente há mais de (dias)</label><input type="number" id="days" min="1" max="3650" value="30"></div>
         <button id="staleGo">Ver lista</button>
@@ -116,14 +116,19 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--accent)}
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   let simRef = '';
+  const kind = () => $('kind').value;
+  const KIND = {
+    deposit:    { label: 'Referência do depósito', ph: 'Ex.: 00004099D', max: 30, title: 'Depósitos pendentes há muito tempo', none: 'sem nenhum contentor recebido', one: 'depósito', many: 'depósitos' },
+    withdrawal: { label: 'Referência do levantamento (ORDERCONFIRMATION)', ph: 'Ex.: 0260031226', max: 60, title: 'Levantamentos pendentes há muito tempo', none: 'por despachar', one: 'levantamento', many: 'levantamentos' }
+  };
 
   async function call(mode){
     const reference = $('ref').value.trim();
-    if (!reference) { $('msg').innerHTML = '<div class="msg err">Indica a referência do depósito.</div>'; return; }
+    if (!reference) { $('msg').innerHTML = '<div class="msg err">Indica a referência do ' + (kind() === 'withdrawal' ? 'levantamento' : 'depósito') + '.</div>'; return; }
     $('msg').innerHTML = '<div class="msg">A processar…</div>';
     $('sim').disabled = true; $('commit').disabled = true;
     try {
-      const r = await Progress.fetch('/api/delete', { method:'POST', headers:{'Content-Type':'application/json'},
+      const r = await Progress.fetch(kind() === 'withdrawal' ? '/api/delete/withdrawal' : '/api/delete', { method:'POST', headers:{'Content-Type':'application/json'},
         body: JSON.stringify({ reference, note: $('note').value, mode, confirm: $('confirm').value }) });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || 'Erro desconhecido');
@@ -144,7 +149,7 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--accent)}
   function render(d){
     let del = 0, upd = 0, html = '';
     d.sets.forEach(s => {
-      const isDel = /DELETE/i.test(s.step), isUpd = /^(7|8|9|10|11|14|15|16|17|22)\./.test(s.step);
+      const isDel = /DELETE/i.test(s.step), isUpd = kind() === 'withdrawal' ? /INVALIDATE|RELEASE|UPDATE/i.test(s.step) : /^(7|8|9|10|11|14|15|16|17|22)\./.test(s.step);
       if (isDel) del += s.count; else if (isUpd) upd += s.count;
       const hot = (isDel || isUpd) && s.count > 0;
       let table = '';
@@ -173,15 +178,18 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--accent)}
     const days = Math.max(1, parseInt($('days').value, 10) || 30);
     $('staleGo').disabled = true; $('staleList').innerHTML = '<div class="sub">A carregar…</div>';
     try {
-      const r = await Progress.fetch('/api/delete/stale?days=' + days);
+      const r = await Progress.fetch('/api/delete/stale?kind=' + kind() + '&days=' + days);
       const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Erro');
-      const rows = (d.sets[0] || {}).rows || [], col = (((d.sets[1] || {}).rows || [])[0] || {}).ColunaData || '';
+      const K = KIND[kind()];
+      const rows = ((d.sets[0] || {}).rows || []).map(x => Object.assign({}, x, { Ref: x.Deposito != null ? x.Deposito : x.Pedido, Data: x.DataChegada != null ? x.DataChegada : x.DataPedido })), col = (((d.sets[1] || {}).rows || [])[0] || {}).ColunaData || '';
       staleLoaded = true;
-      $('staleSub').textContent = rows.length + ' depósito' + (rows.length === 1 ? '' : 's') + ' sem nenhum contentor recebido há mais de ' + days + ' dias' + (col ? ' · data: ' + col : '') + (rows.length >= 500 ? ' · primeiros 500' : '') + '.';
+      $('staleSub').textContent = rows.length + ' ' + (rows.length === 1 ? K.one : K.many) + ' ' + K.none + ' há mais de ' + days + ' dias' + (col ? ' · data: ' + col : '') + (rows.length >= 500 ? ' · primeiros 500' : '') + '.';
       listDays = days; resetBulk();
-      if (!rows.length) { $('bulk').hidden = true; $('staleList').innerHTML = '<div class="sub">Nenhum depósito pendente há mais de ' + days + ' dias.</div>'; return; }
-      $('staleList').innerHTML = '<div class="scroll" style="max-height:420px"><table><thead><tr><th><input type="checkbox" id="all" checked aria-label="Selecionar todos"></th><th>Depósito</th><th>Estado</th><th>Data de chegada</th><th>Dias</th><th>Notificado por</th><th>Recipientes</th><th>Montante</th><th>Simulação</th><th></th></tr></thead><tbody>' +
-        rows.map(x => '<tr data-ref="' + esc(x.Deposito) + '"><td><input type="checkbox" class="pick" value="' + esc(x.Deposito) + '" checked aria-label="Selecionar ' + esc(x.Deposito) + '"></td><td>' + esc(x.Deposito) + '</td><td>' + esc(x.Estado == null ? '' : x.Estado) + '</td><td>' + fmtD(x.DataChegada) + '</td><td class="n late">' + esc(x.DiasPendente) + '</td><td>' + esc(x.NotificadoPor == null ? '' : x.NotificadoPor) + '</td><td class="n">' + esc(x.Recipientes) + '</td><td class="n">' + fmtM(x.Montante) + '</td><td class="res" data-res="' + esc(x.Deposito) + '">—</td><td><button class="sm" data-pick="' + esc(x.Deposito) + '">Simular</button></td></tr>').join('') +
+      if (!rows.length) { $('bulk').hidden = true; $('staleList').innerHTML = '<div class="sub">Nenhum ' + K.one + ' pendente há mais de ' + days + ' dias.</div>'; return; }
+      const wd = kind() === 'withdrawal';
+      $('staleList').innerHTML = '<div class="scroll" style="max-height:420px"><table><thead><tr><th><input type="checkbox" id="all" checked aria-label="Selecionar todos"></th><th>' + (wd ? 'Levantamento' : 'Depósito') + '</th><th>Estado</th><th>' + (wd ? 'Data do pedido' : 'Data de chegada') + '</th><th>Dias</th>' + (wd ? '' : '<th>Notificado por</th>') + '<th>Recipientes</th><th>Montante</th><th>Simulação</th><th></th></tr></thead><tbody>' +
+        rows.map(x => { const dup = Number(x.Duplicados) > 1;
+          return '<tr data-ref="' + esc(x.Ref) + '"><td><input type="checkbox" class="pick" value="' + esc(x.Ref) + '"' + (dup ? ' disabled' : ' checked') + ' aria-label="Selecionar ' + esc(x.Ref) + '"></td><td>' + esc(x.Ref) + '</td><td>' + esc(x.Estado == null ? '' : x.Estado) + '</td><td>' + fmtD(x.Data) + '</td><td class="n late">' + esc(x.DiasPendente) + '</td>' + (wd ? '' : '<td>' + esc(x.NotificadoPor == null ? '' : x.NotificadoPor) + '</td>') + '<td class="n">' + esc(x.Recipientes) + '</td><td class="n">' + fmtM(x.Montante) + '</td><td class="res' + (dup ? ' err' : '') + '" data-res="' + esc(x.Ref) + '">' + (dup ? 'Referência repetida (' + x.Duplicados + ')' : '—') + '</td><td><button class="sm" data-pick="' + esc(x.Ref) + '"' + (dup ? ' disabled' : '') + '>Simular</button></td></tr>'; }).join('') +
         '</tbody></table></div>';
       $('staleList').querySelectorAll('[data-pick]').forEach(b => b.onclick = () => {
         const ref = b.dataset.pick;
@@ -191,8 +199,8 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--accent)}
         call('simulate').then(() => $('msg').scrollIntoView({ behavior: 'smooth', block: 'start' }));
       });
       $('bulk').hidden = false;
-      $('all').onchange = () => { $('staleList').querySelectorAll('.pick').forEach(c => c.checked = $('all').checked); resetBulk(); };
-      $('staleList').querySelectorAll('.pick').forEach(c => c.onchange = () => { $('all').checked = picked().length === rows.length; resetBulk(); });
+      $('all').onchange = () => { $('staleList').querySelectorAll('.pick:not(:disabled)').forEach(c => c.checked = $('all').checked); resetBulk(); };
+      $('staleList').querySelectorAll('.pick').forEach(c => c.onchange = () => resetBulk());
       resetBulk();
     } catch (e) { $('bulk').hidden = true; $('staleList').innerHTML = '<div class="msg err">' + esc(e.message) + '</div>'; }
     finally { $('staleGo').disabled = false; }
@@ -209,7 +217,7 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--accent)}
   function simLabel(){
     const n = picked().length, all = $('all');
     $('bulkSim').disabled = !n; $('bulkSim').textContent = 'Simular ' + n + ' selecionado' + (n === 1 ? '' : 's');
-    if (all) all.checked = n > 0 && n === $('staleList').querySelectorAll('.pick').length;
+    if (all) all.checked = n > 0 && n === $('staleList').querySelectorAll('.pick:not(:disabled)').length;
   }
   function showResults(d){
     let del = 0, upd = 0, bad = 0;
@@ -221,7 +229,7 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--accent)}
     return { del, upd, bad };
   }
   async function postBatch(mode, refs){
-    const r = await Progress.fetch('/api/delete/batch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refs, mode, days: listDays, confirm: $('bulkText').value.trim() }) });
+    const r = await Progress.fetch('/api/delete/batch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refs, mode, kind: kind(), days: listDays, confirm: $('bulkText').value.trim() }) });
     const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Erro'); return d;
   }
   $('bulkSim').onclick = async () => {
@@ -256,6 +264,15 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--accent)}
     } catch (e) { $('bulkInfo').textContent = 'Erro: ' + e.message; $('bulkCommit').disabled = false; }
   };
   $('staleGo').onclick = loadStale;
+  function applyKind(){
+    const K = KIND[kind()];
+    $('refLabel').textContent = K.label; $('ref').placeholder = K.ph; $('ref').maxLength = K.max;
+    $('ref').value = ''; $('ref').dispatchEvent(new Event('input')); $('note').value = '';
+    $('result').innerHTML = ''; $('msg').innerHTML = '';
+    $('staleTitle').textContent = K.title; $('staleSub').textContent = K.many.charAt(0).toUpperCase() + K.many.slice(1) + ' ' + K.none + '.';
+    $('staleList').innerHTML = ''; $('bulk').hidden = true; staleLoaded = false; resetBulk();
+  }
+  $('kind').addEventListener('change', applyKind);
   $('days').addEventListener('keydown', e => { if (e.key === 'Enter') loadStale(); });
 })();
 </script>
