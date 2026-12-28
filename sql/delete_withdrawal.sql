@@ -1,7 +1,7 @@
 ﻿SET XACT_ABORT ON;  -- qualquer erro desfaz tudo
 SET NOCOUNT ON;
 -- Parametros: @orderRef VARCHAR(60) (ORDERCONFIRMATION), @note VARCHAR(30), @commit BIT
--- Igual ao apagar deposito, para levantamentos (ORDERS). O registo ORDERS fica invalidado (ORDERSTATUS = -1)
+-- Igual ao apagar deposito, para levantamentos (ORDERS) no estado Pendente. O registo ORDERS fica invalidado (ORDERSTATUS = -1)
 -- em vez de apagado, para manter o historico; contentores, itens e reservas sao apagados ou libertados.
 
 
@@ -10,7 +10,7 @@ SET NOCOUNT ON;
 ---------------------------------------------------------------
 SELECT '1. LOCALIZAR O LEVANTAMENTO' AS StepMarker;
 
-DECLARE @ordId BIGINT, @n INT, @status INT, @saiu INT = 0;
+DECLARE @ordId BIGINT, @n INT, @status INT;
 
 SELECT @n = COUNT(*), @ordId = MAX(ORDERID), @status = MAX(ORDERSTATUS)
 FROM ORDERS
@@ -32,15 +32,12 @@ BEGIN
     RETURN;
 END;
 
--- ja saiu do cofre? (datas de despacho / envio, se as colunas existirem)
-DECLARE @chk NVARCHAR(MAX) = N'SELECT @s = COUNT(*) FROM ORDERS WHERE ORDERID = @id AND (1 = 0'
-    + CASE WHEN COL_LENGTH('ORDERS', 'DISPATCHDATE') IS NOT NULL THEN N' OR DISPATCHDATE IS NOT NULL' ELSE N'' END
-    + CASE WHEN COL_LENGTH('ORDERS', 'SHIPMENTDATE') IS NOT NULL THEN N' OR SHIPMENTDATE IS NOT NULL' ELSE N'' END
-    + N')';
-EXEC sp_executesql @chk, N'@id BIGINT, @s INT OUTPUT', @id = @ordId, @s = @saiu OUTPUT;
-IF @saiu > 0
+-- so apaga levantamentos no estado Pendente (nome do estado em COMMONSTATUSLOV comeca por "Pend")
+DECLARE @estado NVARCHAR(100) = (SELECT TOP 1 NAME FROM COMMONSTATUSLOV WHERE GROUPID = 'ORDERS.ORDERSTATUS' AND STATUSID = @status);
+IF ISNULL(@estado, N'') NOT LIKE N'Pend%'
 BEGIN
-    RAISERROR('O LEVANTAMENTO %s JA FOI DESPACHADO OU ENVIADO. NAO APAGO.', 16, 1, @orderRef);
+    DECLARE @est NVARCHAR(100) = ISNULL(@estado, CAST(@status AS NVARCHAR(20)));
+    RAISERROR('O LEVANTAMENTO %s NAO ESTA PENDENTE (ESTADO %s). SO APAGO PENDENTES.', 16, 1, @orderRef, @est);
     RETURN;
 END;
 

@@ -459,8 +459,7 @@ function Run-DashSql([string]$file, $d1, $d2) {
   }
 }
 function Get-StaleFile([string]$kind) { if ($kind -eq 'withdrawal') { 'sql\stale_withdrawals.sql' } else { 'sql\stale_deposits.sql' } }
-function Get-Statuses($v) { $t = ([string]$v) -replace '\s', ''; if ($t -match '^\d{1,3}(,\d{1,3}){0,30}$') { return $t } else { return '' } }
-function Get-StaleRefs([string]$kind, [int]$days, [string]$statuses = '') {
+function Get-StaleRefs([string]$kind, [int]$days) {
   # referencias dos depositos pendentes (sem rececao) ha mais de $days dias - mesma regra da lista
   $set = New-Object 'System.Collections.Generic.HashSet[string]'
   $conn = New-Object System.Data.SqlClient.SqlConnection $cs.ConnectionString
@@ -470,7 +469,6 @@ function Get-StaleRefs([string]$kind, [int]$days, [string]$statuses = '') {
     $cmd.CommandTimeout = 120
     $cmd.CommandText = Get-Content (Join-Path $root (Get-StaleFile $kind)) -Raw -Encoding UTF8
     $p1 = $cmd.Parameters.Add('@days', [System.Data.SqlDbType]::Int); $p1.Value = $days
-    $p2 = $cmd.Parameters.Add('@statuses', [System.Data.SqlDbType]::VarChar, 200); $p2.Value = $statuses
     $r = $cmd.ExecuteReader()
     while ($r.Read()) { [void]$set.Add([string]$r.GetValue(0)) }
     $r.Close()
@@ -539,8 +537,7 @@ function Handle-DeleteBatch($ctx) {
     $missing = @($refs | Where-Object { $t = $script:sim["$kind|$_|B"]; -not $t -or ((Get-Date) - $t).TotalMinutes -gt 30 })
     if ($missing.Count) { Send-Error $ctx ('Simula primeiro (valido 30 minutos): ' + ($missing -join ', ')) 400; return }
   }
-  $statuses = Get-Statuses $body.statuses
-  $stale = Get-StaleRefs $kind $days $statuses
+  $stale = Get-StaleRefs $kind $days
   $logDir = Join-Path $root 'logs'
   if (-not (Test-Path $logDir)) { New-Item -ItemType Directory -Path $logDir | Out-Null }
   $mode = $kind.ToUpper() + '-LOTE-' + $(if ($commit) { 'COMMIT' } else { 'SIMULACAO' })
@@ -576,7 +573,6 @@ function Handle-StaleDeposits($ctx) {
     $kind = if ((Get-Qs $ctx 'kind') -eq 'withdrawal') { 'withdrawal' } else { 'deposit' }
     $cmd.CommandText = Get-Content (Join-Path $root (Get-StaleFile $kind)) -Raw -Encoding UTF8
     $p1 = $cmd.Parameters.Add('@days', [System.Data.SqlDbType]::Int); $p1.Value = $days
-    $p2 = $cmd.Parameters.Add('@statuses', [System.Data.SqlDbType]::VarChar, 200); $p2.Value = (Get-Statuses (Get-Qs $ctx 'statuses'))
     $r = $cmd.ExecuteReader()
     $sets = New-Object System.Collections.Generic.List[string]
     do { $sets.Add((Read-Set $r 500)) } while ($r.NextResult())
