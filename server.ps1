@@ -454,6 +454,100 @@ function Run-DashSql([string]$file, $d1, $d2) {
     return '{"error":' + (JStr $m) + '}'
   }
 }
+function Get-StaleRefs([int]$days) {
+  # referencias dos depositos pendentes (sem rececao) ha mais de $days dias - mesma regra da lista
+  $set = New-Object 'System.Collections.Generic.HashSet[string]'
+  $conn = New-Object System.Data.SqlClient.SqlConnection $cs.ConnectionString
+  try {
+    $conn.Open()
+    $cmd = $conn.CreateCommand()
+    $cmd.CommandTimeout = 120
+    $cmd.CommandText = Get-Content (Join-Path $root 'sql\stale_deposits.sql') -Raw -Encoding UTF8
+    $p1 = $cmd.Parameters.Add('@days', [System.Data.SqlDbType]::Int); $p1.Value = $days
+    $r = $cmd.ExecuteReader()
+    while ($r.Read()) { [void]$set.Add([string]$r.GetValue(0)) }
+    $r.Close()
+  } finally { $conn.Close() }
+  return ,$set
+}
+
+function Invoke-DepositDelete([string]$ref, [string]$note, [bool]$commit) {
+  # corre sql\delete_deposit.sql para um deposito (transacao propria) e devolve so os totais
+  $res = @{ ref = $ref; ok = $true; error = ''; del = 0; upd = 0 }
+  try {
+    $sql = Get-Content (Join-Path $root 'sql\delete_deposit.sql') -Raw -Encoding UTF8
+    $conn = New-Object System.Data.SqlClient.SqlConnection $cs.ConnectionString
+    try {
+      $conn.Open()
+      $cmd = $conn.CreateCommand()
+      $cmd.CommandTimeout = 300
+      $cmd.CommandText = $sql
+      $a = $cmd.Parameters.Add('@depositRef', [System.Data.SqlDbType]::VarChar, 30); $a.Value = $ref
+      $b = $cmd.Parameters.Add('@note', [System.Data.SqlDbType]::VarChar, 30); $b.Value = $note
+      $c = $cmd.Parameters.Add('@commit', [System.Data.SqlDbType]::Bit); $c.Value = $commit
+      $r = $cmd.ExecuteReader()
+      $label = ''
+      do {
+        if ($r.FieldCount -eq 1 -and $r.GetName(0) -eq 'StepMarker') {
+          while ($r.Read()) { $label = [string]$r.GetValue(0) }
+        } else {
+          $cnt = 0
+          while ($r.Read()) { $cnt++ }
+          if ($label -match 'DELETE') { $res.del += $cnt }
+          elseif ($label -match '^(7|8|9|10|11|14|15|16|17|22)\.') { $res.upd += $cnt }
+        }
+      } while ($r.NextResult())
+      $r.Close()
+    } finally { $conn.Close() }
+  } catch {
+    $m = $_.Exception.Message
+    if ($_.Exception.InnerException) { $m = $_.Exception.InnerException.Message }
+    $res.ok = $false; $res.error = $m
+  }
+  return $res
+}
+
+function Handle-DeleteBatch($ctx) {
+  # apagar depositos pendentes em massa: simular todos -> confirmar "APAGAR n" -> gravar
+  # So aceita referencias que AINDA estao na lista de pendentes ha mais de N dias, e (ao gravar) simuladas ha menos de 30 min.
+  $sr = New-Object IO.StreamReader($ctx.Request.InputStream, [Text.Encoding]::UTF8)
+  $body = $sr.ReadToEnd() | ConvertFrom-Json
+  $refs = @($body.refs | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ } | Select-Object -Unique)
+  if ($refs.Count -lt 1) { Send-Error $ctx 'Nenhum pedido selecionado.' 400; return }
+  if ($refs.Count -gt 200) { Send-Error $ctx 'Maximo 200 pedidos de cada vez.' 400; return }
+  foreach ($x in $refs) { if ($x -notmatch '^[A-Za-z0-9_-]{1,30}$') { Send-Error $ctx ('Referencia invalida: ' + $x) 400; return } }
+  $days = 30
+  if ([string]$body.days -match '^\d{1,4}$') { $days = [int]$body.days }
+  if ($days -lt 1) { $days = 1 }
+  $commit = ($body.mode -eq 'commit')
+  if ($commit) {
+    $expect = 'APAGAR ' + $refs.Count
+    if (([string]$body.confirm).Trim() -cne $expect) { Send-Error $ctx ('Escreve exatamente: ' + $expect) 400; return }
+    $missing = @($refs | Where-Object { $t = $script:sim["deposit|$_|B"]; -not $t -or ((Get-Date) - $t).TotalMinutes -gt 30 })
+    if ($missing.Count) { Send-Error $ctx ('Simula primeiro (valido 30 minutos): ' + ($missing -join ', ')) 400; return }
+  }
+  $stale = Get-StaleRefs $days
+  $logDir = Join-Path $root 'logs'
+  if (-not (Test-Path $logDir)) { New-Item -ItemType Directory -Path $logDir | Out-Null }
+  $mode = 'DEPOSIT-LOTE-' + $(if ($commit) { 'COMMIT' } else { 'SIMULACAO' })
+  $out = New-Object System.Collections.Generic.List[string]
+  foreach ($x in $refs) {
+    $note = ('Pendente ' + $x); if ($note.Length -gt 30) { $note = $note.Substring(0, 30) }
+    if (-not $stale.Contains($x)) {
+      $res = @{ ref = $x; ok = $false; error = ('Ja nao esta pendente ha mais de ' + $days + ' dias.'); del = 0; upd = 0 }
+    } else {
+      $res = Invoke-DepositDelete $x $note $commit
+      if ($res.ok) { if ($commit) { $script:sim.Remove("deposit|$x|B") } else { $script:sim["deposit|$x|B"] = Get-Date } }
+    }
+    $st = if ($res.ok) { 'ok' } else { 'erro=' + $res.error }
+    Add-Content (Join-Path $logDir 'delete-audit.log') ("{0:yyyy-MM-dd HH:mm:ss} | {1}\{2} | {3} | {4} | nota={5} | {6}" -f (Get-Date), $env:USERDOMAIN, $env:USERNAME, $mode, $x, $note, $st)
+    $ok = if ($res.ok) { 'true' } else { 'false' }
+    $out.Add('{"ref":' + (JStr $x) + ',"ok":' + $ok + ',"error":' + (JStr $res.error) + ',"del":' + $res.del + ',"upd":' + $res.upd + '}')
+  }
+  $cm = if ($commit) { 'true' } else { 'false' }
+  Send-Json $ctx ('{"committed":' + $cm + ',"days":' + $days + ',"results":[' + ($out -join ',') + ']}')
+}
+
 function Handle-StaleDeposits($ctx) {
   # so leitura: depositos pendentes (sem rececao) ha mais de N dias, para escolher na pagina Apagar deposito
   $days = 30
@@ -563,7 +657,7 @@ $script:sessions = @{}
 $script:authFails = 0
 $script:authLockUntil = [datetime]::MinValue
 $script:protPages = @('/delete', '/unallocate', '/fixid', '/postrestore')
-$script:protApis  = @('/api/delete', '/api/delete/stale', '/api/unallocate', '/api/fixid', '/api/messages/install', '/api/postrestore')
+$script:protApis  = @('/api/delete', '/api/delete/stale', '/api/delete/batch', '/api/unallocate', '/api/fixid', '/api/messages/install', '/api/postrestore')
 
 function Write-AuthLog([string]$what) {
   $logDir = Join-Path $root 'logs'
@@ -760,6 +854,7 @@ while ($listener.IsListening) {
     elseif ($path -eq '/delete') { Send-File $ctx 'public\delete.html' }
     elseif ($path -eq '/api/delete' -and $ctx.Request.HttpMethod -eq 'POST') { Handle-Destructive $ctx 'deposit' }
     elseif ($path -eq '/api/delete/stale') { Handle-StaleDeposits $ctx }
+    elseif ($path -eq '/api/delete/batch' -and $ctx.Request.HttpMethod -eq 'POST') { Handle-DeleteBatch $ctx }
     elseif ($path -eq '/fixid') { Send-File $ctx 'public\fix_ids.html' }
     elseif ($path -eq '/api/fixid' -and $ctx.Request.HttpMethod -eq 'POST') { Handle-Destructive $ctx 'fixid' }
     elseif ($path -eq '/postrestore') { Send-File $ctx 'public\postrestore.html' }

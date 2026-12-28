@@ -50,6 +50,12 @@ tbody tr:nth-child(even){background:var(--zebra)}
 .stale button.sm{height:28px;padding:0 10px;font-size:12px}
 .stale tr.on{outline:2px solid var(--accent);outline-offset:-2px}
 .sub{color:var(--muted);font-size:12px}
+.bulk{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.bulk .grow{flex:1}
+.bulkConfirm{display:none;margin-top:12px;padding:12px;border:1px solid var(--danger);border-radius:8px}
+td.res{font-family:"IBM Plex Sans",sans-serif;font-size:12px}
+td.res.ok{color:var(--ok)} td.res.err{color:var(--danger)}
+input[type=checkbox]{width:16px;height:16px;accent-color:var(--accent)}
 </style>
 <script src="/progress.js"></script>
 <script src="/theme.js"></script>
@@ -80,6 +86,17 @@ tbody tr:nth-child(even){background:var(--zebra)}
       </div>
     </div>
     <div id="staleList"></div>
+    <div class="bulk" id="bulk" hidden>
+      <span class="sub grow" id="bulkInfo"></span>
+      <button class="primary" id="bulkSim">Simular selecionados</button>
+    </div>
+    <div class="bulkConfirm" id="bulkConfirm">
+      <p style="margin-top:0">Simulação concluída para <strong id="bulkN"></strong> pedidos. Para apagar de verdade, escreve <strong id="bulkWord"></strong>. <strong>Esta ação não se desfaz.</strong></p>
+      <div class="row">
+        <div class="field"><label for="bulkText">Confirmação</label><input id="bulkText" autocomplete="off"></div>
+        <button class="danger" id="bulkCommit" disabled>Apagar selecionados</button>
+      </div>
+    </div>
   </div>
 
   <div id="msg" role="status" aria-live="polite"></div>
@@ -161,9 +178,10 @@ tbody tr:nth-child(even){background:var(--zebra)}
       const rows = (d.sets[0] || {}).rows || [], col = (((d.sets[1] || {}).rows || [])[0] || {}).ColunaData || '';
       staleLoaded = true;
       $('staleSub').textContent = rows.length + ' depósito' + (rows.length === 1 ? '' : 's') + ' sem nenhum contentor recebido há mais de ' + days + ' dias' + (col ? ' · data: ' + col : '') + (rows.length >= 500 ? ' · primeiros 500' : '') + '.';
-      if (!rows.length) { $('staleList').innerHTML = '<div class="sub">Nenhum depósito pendente há mais de ' + days + ' dias.</div>'; return; }
-      $('staleList').innerHTML = '<div class="scroll" style="max-height:360px"><table><thead><tr><th>Depósito</th><th>Estado</th><th>Data de chegada</th><th>Dias</th><th>Notificado por</th><th>Recipientes</th><th>Montante</th><th></th></tr></thead><tbody>' +
-        rows.map(x => '<tr data-ref="' + esc(x.Deposito) + '"><td>' + esc(x.Deposito) + '</td><td>' + esc(x.Estado == null ? '' : x.Estado) + '</td><td>' + fmtD(x.DataChegada) + '</td><td class="n late">' + esc(x.DiasPendente) + '</td><td>' + esc(x.NotificadoPor == null ? '' : x.NotificadoPor) + '</td><td class="n">' + esc(x.Recipientes) + '</td><td class="n">' + fmtM(x.Montante) + '</td><td><button class="sm" data-pick="' + esc(x.Deposito) + '">Simular</button></td></tr>').join('') +
+      listDays = days; resetBulk();
+      if (!rows.length) { $('bulk').hidden = true; $('staleList').innerHTML = '<div class="sub">Nenhum depósito pendente há mais de ' + days + ' dias.</div>'; return; }
+      $('staleList').innerHTML = '<div class="scroll" style="max-height:420px"><table><thead><tr><th><input type="checkbox" id="all" checked aria-label="Selecionar todos"></th><th>Depósito</th><th>Estado</th><th>Data de chegada</th><th>Dias</th><th>Notificado por</th><th>Recipientes</th><th>Montante</th><th>Simulação</th><th></th></tr></thead><tbody>' +
+        rows.map(x => '<tr data-ref="' + esc(x.Deposito) + '"><td><input type="checkbox" class="pick" value="' + esc(x.Deposito) + '" checked aria-label="Selecionar ' + esc(x.Deposito) + '"></td><td>' + esc(x.Deposito) + '</td><td>' + esc(x.Estado == null ? '' : x.Estado) + '</td><td>' + fmtD(x.DataChegada) + '</td><td class="n late">' + esc(x.DiasPendente) + '</td><td>' + esc(x.NotificadoPor == null ? '' : x.NotificadoPor) + '</td><td class="n">' + esc(x.Recipientes) + '</td><td class="n">' + fmtM(x.Montante) + '</td><td class="res" data-res="' + esc(x.Deposito) + '">—</td><td><button class="sm" data-pick="' + esc(x.Deposito) + '">Simular</button></td></tr>').join('') +
         '</tbody></table></div>';
       $('staleList').querySelectorAll('[data-pick]').forEach(b => b.onclick = () => {
         const ref = b.dataset.pick;
@@ -172,9 +190,71 @@ tbody tr:nth-child(even){background:var(--zebra)}
         if (!$('note').value.trim()) $('note').value = ('Pendente ' + ref).slice(0, 30);
         call('simulate').then(() => $('msg').scrollIntoView({ behavior: 'smooth', block: 'start' }));
       });
-    } catch (e) { $('staleList').innerHTML = '<div class="msg err">' + esc(e.message) + '</div>'; }
+      $('bulk').hidden = false;
+      $('all').onchange = () => { $('staleList').querySelectorAll('.pick').forEach(c => c.checked = $('all').checked); resetBulk(); };
+      $('staleList').querySelectorAll('.pick').forEach(c => c.onchange = () => { $('all').checked = picked().length === rows.length; resetBulk(); });
+      resetBulk();
+    } catch (e) { $('bulk').hidden = true; $('staleList').innerHTML = '<div class="msg err">' + esc(e.message) + '</div>'; }
     finally { $('staleGo').disabled = false; }
   }
+
+  // ── Em massa: simular os selecionados -> escrever "APAGAR n" -> apagar. O servidor volta a verificar tudo. ──
+  let listDays = 30, bulkSimmed = [];
+  const picked = () => [].slice.call($('staleList').querySelectorAll('.pick:checked')).map(c => c.value);
+  function resetBulk(){
+    bulkSimmed = []; $('bulkConfirm').style.display = 'none'; $('bulkText').value = ''; $('bulkCommit').disabled = true;
+    $('bulkInfo').textContent = picked().length + ' selecionado' + (picked().length === 1 ? '' : 's');
+    simLabel();
+  }
+  function simLabel(){
+    const n = picked().length, all = $('all');
+    $('bulkSim').disabled = !n; $('bulkSim').textContent = 'Simular ' + n + ' selecionado' + (n === 1 ? '' : 's');
+    if (all) all.checked = n > 0 && n === $('staleList').querySelectorAll('.pick').length;
+  }
+  function showResults(d){
+    let del = 0, upd = 0, bad = 0;
+    d.results.forEach(x => {
+      const td = $('staleList').querySelector('[data-res="' + CSS.escape(x.ref) + '"]'); if (!td) return;
+      if (x.ok) { del += x.del; upd += x.upd; td.className = 'res ok'; td.textContent = (d.committed ? 'Apagado' : 'OK') + ' · ' + x.del + ' apagar · ' + x.upd + ' alterar'; }
+      else { bad++; td.className = 'res err'; td.textContent = x.error; td.title = x.error; }
+    });
+    return { del, upd, bad };
+  }
+  async function postBatch(mode, refs){
+    const r = await Progress.fetch('/api/delete/batch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refs, mode, days: listDays, confirm: $('bulkText').value.trim() }) });
+    const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Erro'); return d;
+  }
+  $('bulkSim').onclick = async () => {
+    const refs = picked(); if (!refs.length) return;
+    $('bulkSim').disabled = true; $('bulkInfo').textContent = 'A simular ' + refs.length + ' pedidos… (nada é gravado)';
+    try {
+      const d = await postBatch('simulate', refs), t = showResults(d);
+      // os que falharam deixam de estar selecionados: o servidor so apaga os simulados com sucesso
+      d.results.filter(x => !x.ok).forEach(x => { const c = $('staleList').querySelector('.pick[value="' + CSS.escape(x.ref) + '"]'); if (c) c.checked = false; });
+      bulkSimmed = d.results.filter(x => x.ok).map(x => x.ref);
+      simLabel();
+      $('bulkInfo').textContent = 'Simulação: ' + bulkSimmed.length + ' OK' + (t.bad ? ' · ' + t.bad + ' com erro (desmarcados)' : '') + ' · ' + t.del + ' linhas a apagar · ' + t.upd + ' a alterar. Nada foi gravado.';
+      if (bulkSimmed.length) {
+        $('bulkN').textContent = bulkSimmed.length; $('bulkWord').textContent = 'APAGAR ' + bulkSimmed.length;
+        $('bulkConfirm').style.display = 'block'; $('bulkText').focus();
+      }
+    } catch (e) { $('bulkInfo').textContent = 'Erro: ' + e.message; }
+    finally { simLabel(); }
+  };
+  $('bulkText').addEventListener('input', () => { $('bulkCommit').disabled = $('bulkText').value.trim() !== 'APAGAR ' + bulkSimmed.length; });
+  $('bulkCommit').onclick = async () => {
+    const refs = bulkSimmed.slice();
+    if (!refs.length || !confirm('Última confirmação: apagar ' + refs.length + ' pedidos e as caixas associadas?')) return;
+    $('bulkCommit').disabled = true; $('bulkInfo').textContent = 'A apagar ' + refs.length + ' pedidos…';
+    try {
+      const d = await postBatch('commit', refs), t = showResults(d);
+      const okN = d.results.filter(x => x.ok).length;
+      $('bulkConfirm').style.display = 'none';
+      $('msg').innerHTML = '<div class="msg ' + (t.bad ? 'err' : 'ok') + '">' + okN + ' pedido' + (okN === 1 ? '' : 's') + ' apagado' + (okN === 1 ? '' : 's') + (t.bad ? ' · ' + t.bad + ' com erro (ver a coluna Simulação)' : '') + '.</div>';
+      $('bulkInfo').textContent = 'Concluído. Carrega em Ver lista para atualizar.';
+      bulkSimmed = [];
+    } catch (e) { $('bulkInfo').textContent = 'Erro: ' + e.message; $('bulkCommit').disabled = false; }
+  };
   $('staleGo').onclick = loadStale;
   $('days').addEventListener('keydown', e => { if (e.key === 'Enter') loadStale(); });
 })();
