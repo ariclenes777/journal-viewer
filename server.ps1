@@ -459,7 +459,8 @@ function Run-DashSql([string]$file, $d1, $d2) {
   }
 }
 function Get-StaleFile([string]$kind) { if ($kind -eq 'withdrawal') { 'sql\stale_withdrawals.sql' } else { 'sql\stale_deposits.sql' } }
-function Get-StaleRefs([string]$kind, [int]$days) {
+function Get-Statuses($v) { $t = ([string]$v) -replace '\s', ''; if ($t -match '^\d{1,3}(,\d{1,3}){0,30}$') { return $t } else { return '' } }
+function Get-StaleRefs([string]$kind, [int]$days, [string]$statuses = '') {
   # referencias dos depositos pendentes (sem rececao) ha mais de $days dias - mesma regra da lista
   $set = New-Object 'System.Collections.Generic.HashSet[string]'
   $conn = New-Object System.Data.SqlClient.SqlConnection $cs.ConnectionString
@@ -469,6 +470,7 @@ function Get-StaleRefs([string]$kind, [int]$days) {
     $cmd.CommandTimeout = 120
     $cmd.CommandText = Get-Content (Join-Path $root (Get-StaleFile $kind)) -Raw -Encoding UTF8
     $p1 = $cmd.Parameters.Add('@days', [System.Data.SqlDbType]::Int); $p1.Value = $days
+    $p2 = $cmd.Parameters.Add('@statuses', [System.Data.SqlDbType]::VarChar, 200); $p2.Value = $statuses
     $r = $cmd.ExecuteReader()
     while ($r.Read()) { [void]$set.Add([string]$r.GetValue(0)) }
     $r.Close()
@@ -537,7 +539,8 @@ function Handle-DeleteBatch($ctx) {
     $missing = @($refs | Where-Object { $t = $script:sim["$kind|$_|B"]; -not $t -or ((Get-Date) - $t).TotalMinutes -gt 30 })
     if ($missing.Count) { Send-Error $ctx ('Simula primeiro (valido 30 minutos): ' + ($missing -join ', ')) 400; return }
   }
-  $stale = Get-StaleRefs $kind $days
+  $statuses = Get-Statuses $body.statuses
+  $stale = Get-StaleRefs $kind $days $statuses
   $logDir = Join-Path $root 'logs'
   if (-not (Test-Path $logDir)) { New-Item -ItemType Directory -Path $logDir | Out-Null }
   $mode = $kind.ToUpper() + '-LOTE-' + $(if ($commit) { 'COMMIT' } else { 'SIMULACAO' })
@@ -545,7 +548,7 @@ function Handle-DeleteBatch($ctx) {
   foreach ($x in $refs) {
     $note = ('Pendente ' + $x); if ($note.Length -gt 30) { $note = $note.Substring(0, 30) }
     if (-not $stale.Contains($x)) {
-      $res = @{ ref = $x; ok = $false; error = ('Ja nao esta pendente ha mais de ' + $days + ' dias.'); del = 0; upd = 0 }
+      $res = @{ ref = $x; ok = $false; error = ('Ja nao esta na lista de pendentes ha mais de ' + $days + ' dias.'); del = 0; upd = 0 }
     } else {
       $res = Invoke-RequestDelete $kind $x $note $commit
       if ($res.ok) { if ($commit) { $script:sim.Remove("$kind|$x|B") } else { $script:sim["$kind|$x|B"] = Get-Date } }
@@ -573,6 +576,7 @@ function Handle-StaleDeposits($ctx) {
     $kind = if ((Get-Qs $ctx 'kind') -eq 'withdrawal') { 'withdrawal' } else { 'deposit' }
     $cmd.CommandText = Get-Content (Join-Path $root (Get-StaleFile $kind)) -Raw -Encoding UTF8
     $p1 = $cmd.Parameters.Add('@days', [System.Data.SqlDbType]::Int); $p1.Value = $days
+    $p2 = $cmd.Parameters.Add('@statuses', [System.Data.SqlDbType]::VarChar, 200); $p2.Value = (Get-Statuses (Get-Qs $ctx 'statuses'))
     $r = $cmd.ExecuteReader()
     $sets = New-Object System.Collections.Generic.List[string]
     do { $sets.Add((Read-Set $r 500)) } while ($r.NextResult())

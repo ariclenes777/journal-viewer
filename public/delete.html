@@ -50,6 +50,11 @@ tbody tr:nth-child(even){background:var(--zebra)}
 .stale button.sm{height:28px;padding:0 10px;font-size:12px}
 .stale tr.on{outline:2px solid var(--accent);outline-offset:-2px}
 .sub{color:var(--muted);font-size:12px}
+.states{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px}
+.states .lab{font-size:12px;color:var(--muted);margin-right:4px}
+.states button{height:28px;padding:0 10px;border-radius:99px;font-size:12px}
+.states button[aria-pressed="true"]{background:color-mix(in srgb,var(--accent) 18%,var(--surface));border-color:var(--accent);color:var(--ink)}
+.states b{font-weight:600;margin-left:4px}
 .bulk{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
 .bulk .grow{flex:1}
 .bulkConfirm{display:none;margin-top:12px;padding:12px;border:1px solid var(--danger);border-radius:8px}
@@ -85,6 +90,7 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--accent)}
         <button id="staleGo">Ver lista</button>
       </div>
     </div>
+    <div class="states" id="states" hidden></div>
     <div id="staleList"></div>
     <div class="bulk" id="bulk" hidden>
       <span class="sub grow" id="bulkInfo"></span>
@@ -178,13 +184,14 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--accent)}
     const days = Math.max(1, parseInt($('days').value, 10) || 30);
     $('staleGo').disabled = true; $('staleList').innerHTML = '<div class="sub">A carregar…</div>';
     try {
-      const r = await Progress.fetch('/api/delete/stale?kind=' + kind() + '&days=' + days);
+      const r = await Progress.fetch('/api/delete/stale?kind=' + kind() + '&days=' + days + '&statuses=' + encodeURIComponent(kind() === 'withdrawal' ? pickedStates.join(',') : ''));
       const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Erro');
       const K = KIND[kind()];
       const rows = ((d.sets[0] || {}).rows || []).map(x => Object.assign({}, x, { Ref: x.Deposito != null ? x.Deposito : x.Pedido, Data: x.DataChegada != null ? x.DataChegada : x.DataPedido })), col = (((d.sets[1] || {}).rows || [])[0] || {}).ColunaData || '';
       staleLoaded = true;
-      $('staleSub').textContent = rows.length + ' ' + (rows.length === 1 ? K.one : K.many) + ' ' + K.none + ' há mais de ' + days + ' dias' + (col ? ' · data: ' + col : '') + (rows.length >= 500 ? ' · primeiros 500' : '') + '.';
-      listDays = days; resetBulk();
+      $('staleSub').textContent = rows.length + ' ' + (rows.length === 1 ? K.one : K.many) + ' ' + (kind() === 'withdrawal' && pickedStates.length ? 'nos estados escolhidos' : K.none) + ' há mais de ' + days + ' dias' + (col ? ' · data: ' + col : '') + (rows.length >= 500 ? ' · primeiros 500' : '') + '.';
+      listDays = days; listStates = kind() === 'withdrawal' ? pickedStates.slice() : []; resetBulk();
+      renderStates(kind() === 'withdrawal' ? ((d.sets[2] || {}).rows || []) : null);
       if (!rows.length) { $('bulk').hidden = true; $('staleList').innerHTML = '<div class="sub">Nenhum ' + K.one + ' pendente há mais de ' + days + ' dias.</div>'; return; }
       const wd = kind() === 'withdrawal';
       $('staleList').innerHTML = '<div class="scroll" style="max-height:420px"><table><thead><tr><th><input type="checkbox" id="all" checked aria-label="Selecionar todos"></th><th>' + (wd ? 'Levantamento' : 'Depósito') + '</th><th>Estado</th><th>' + (wd ? 'Data do pedido' : 'Data de chegada') + '</th><th>Dias</th>' + (wd ? '' : '<th>Notificado por</th>') + '<th>Recipientes</th><th>Montante</th><th>Simulação</th><th></th></tr></thead><tbody>' +
@@ -204,6 +211,23 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--accent)}
       resetBulk();
     } catch (e) { $('bulk').hidden = true; $('staleList').innerHTML = '<div class="msg err">' + esc(e.message) + '</div>'; }
     finally { $('staleGo').disabled = false; }
+  }
+
+  // ── Levantamentos: escolher os estados que contam como pendentes ──
+  let pickedStates = [], listStates = [];
+  function renderStates(st){
+    const box = $('states');
+    if (!st) { box.hidden = true; box.innerHTML = ''; return; }
+    box.hidden = false;
+    box.innerHTML = '<span class="lab">Estados com mais de ' + listDays + ' dias:</span>' + (st.length ? st.map(x =>
+      '<button data-st="' + esc(x.EstadoId) + '" aria-pressed="' + pickedStates.includes(String(x.EstadoId)) + '" title="' + esc(x.SemDespacho) + ' sem data de despacho">' + esc(x.Estado) + '<b>' + esc(x.Total) + '</b></button>').join('')
+      + (pickedStates.length ? '<button data-st="">Limpar</button>' : '<span class="lab">· sem estados escolhidos: só os que não têm data de despacho</span>')
+      : '<span class="lab">nenhum</span>');
+    box.querySelectorAll('[data-st]').forEach(b => b.onclick = () => {
+      const v = b.dataset.st;
+      if (v === '') pickedStates = []; else pickedStates = pickedStates.includes(v) ? pickedStates.filter(x => x !== v) : pickedStates.concat(v);
+      loadStale();
+    });
   }
 
   // ── Em massa: simular os selecionados -> escrever "APAGAR n" -> apagar. O servidor volta a verificar tudo. ──
@@ -229,7 +253,7 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--accent)}
     return { del, upd, bad };
   }
   async function postBatch(mode, refs){
-    const r = await Progress.fetch('/api/delete/batch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refs, mode, kind: kind(), days: listDays, confirm: $('bulkText').value.trim() }) });
+    const r = await Progress.fetch('/api/delete/batch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refs, mode, kind: kind(), days: listDays, statuses: listStates.join(','), confirm: $('bulkText').value.trim() }) });
     const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Erro'); return d;
   }
   $('bulkSim').onclick = async () => {
@@ -270,7 +294,7 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--accent)}
     $('ref').value = ''; $('ref').dispatchEvent(new Event('input')); $('note').value = '';
     $('result').innerHTML = ''; $('msg').innerHTML = '';
     $('staleTitle').textContent = K.title; $('staleSub').textContent = K.many.charAt(0).toUpperCase() + K.many.slice(1) + ' ' + K.none + '.';
-    $('staleList').innerHTML = ''; $('bulk').hidden = true; staleLoaded = false; resetBulk();
+    $('staleList').innerHTML = ''; $('bulk').hidden = true; staleLoaded = false; pickedStates = []; renderStates(null); resetBulk();
   }
   $('kind').addEventListener('change', applyKind);
   $('days').addEventListener('keydown', e => { if (e.key === 'Enter') loadStale(); });
