@@ -248,7 +248,7 @@ function Clean-Sql([string]$sql) {
   # Remove comentarios e qualquer DECLARE das variaveis que a interface ja envia como parametros
   $sql = [regex]::Replace($sql, '(?s)/\*.*?\*/', '')
   $sql = [regex]::Replace($sql, '(?m)--[^\r\n]*', '')
-  $sql = [regex]::Replace($sql, '(?ims)\bdeclare\s+@str(startdate|enddate|textsearch|user)\b.*?(?=^\s*(select|with)\b)', '')
+  $sql = [regex]::Replace($sql, '(?ims)\bdeclare\s+@str(startdate|enddate|textsearch|user|area)\b.*?(?=^\s*(select|with)\b)', '')
   return $sql
 }
 
@@ -260,6 +260,8 @@ function Handle-Journal($ctx) {
   if ($d2 -lt $d1) { Send-Error $ctx 'A data de fim tem de ser igual ou posterior a data de inicio.' 400; return }
   if ($text.Length -gt 120) { $text = $text.Substring(0, 120) }
   if ($user.Length -gt 100) { $user = $user.Substring(0, 100) }
+  $area = Get-Qs $ctx 'area'; if ($area -eq $null) { $area = '' }
+  if ($area.Length -gt 60) { $area = $area.Substring(0, 60) }
   $max = [int]$cfg.maxRows
   $sql = Get-Content (Join-Path $root 'sql\journal.sql') -Raw -Encoding UTF8
   $sql = Clean-Sql $sql
@@ -275,6 +277,7 @@ function Handle-Journal($ctx) {
     $p2 = $cmd.Parameters.Add('@strenddate', [System.Data.SqlDbType]::Date); $p2.Value = $d2
     $p3 = $cmd.Parameters.Add('@strtextsearch', [System.Data.SqlDbType]::NVarChar, 120); $p3.Value = $text
     $p4 = $cmd.Parameters.Add('@struser', [System.Data.SqlDbType]::NVarChar, 100); $p4.Value = $user
+    $p5 = $cmd.Parameters.Add('@strarea', [System.Data.SqlDbType]::NVarChar, 60); $p5.Value = $area
     $r = $cmd.ExecuteReader()
     $n = $r.FieldCount
     $names = New-Object 'string[]' $n

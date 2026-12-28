@@ -32,6 +32,7 @@ h1{margin:0 8px 0 0;font-size:20px;font-weight:600;letter-spacing:-.01em;align-s
 .field label{font-size:12px;color:var(--muted)}
 input[type=date],input[type=search]{height:36px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
 input[type=search]{width:min(280px,100%)}
+select{height:36px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
 button{height:36px;padding:0 14px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink);font:inherit;cursor:pointer}
 button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:500}
 button:hover{filter:brightness(.96)}
@@ -81,6 +82,7 @@ header{position:relative}
   <div class="field"><label for="start">Data de início</label><input type="date" id="start"></div>
   <div class="field"><label for="end">Data de fim</label><input type="date" id="end"></div>
   <div class="field"><label for="text">Texto a procurar em ENTRY</label><input type="search" id="text" placeholder="Vazio = todos"></div>
+  <div class="field"><label for="area">Área</label><select id="area"><option value="">Todas</option><option>Post Processing</option><option>Multipurpose</option><option>C1 Processing</option><option>BPS Processing</option><option>Processing</option><option>CIT Bay</option><option>Truck Bay</option><option>Loading Bay</option><option>Pallet Vault</option><option>Pallet Workstation</option><option>Cofres</option><option>Destruição</option><option>Inbound / Outbound</option><option>Coin picking</option><option>Outro</option></select></div>
   <button class="primary" id="load">Pesquisar</button>
   <button id="fbtn" class="fbtn" aria-expanded="false" aria-controls="fpanel" aria-label="Filtros" title="Filtros"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18l-7 8v6l-4 2v-8z"/></svg><span id="fbadge" hidden>0</span></button>
   <span class="spacer"></span>
@@ -132,7 +134,7 @@ header{position:relative}
     setStatus('A carregar…');
     $('load').disabled = true;
     try {
-      const url = '/api/journal?start=' + encodeURIComponent(start) + '&end=' + encodeURIComponent(end) + '&text=' + encodeURIComponent(text) + '&user=' + encodeURIComponent($('user').value.trim());
+      const url = '/api/journal?start=' + encodeURIComponent(start) + '&end=' + encodeURIComponent(end) + '&text=' + encodeURIComponent(text) + '&user=' + encodeURIComponent($('user').value.trim()) + '&area=' + encodeURIComponent($('area').value);
       const r = await Progress.fetch(url);
       const data = await r.json();
       if (!r.ok) throw new Error(data.error || 'Erro desconhecido');
@@ -228,6 +230,7 @@ header{position:relative}
 
   let t; $('q').addEventListener('input', ()=>{ clearTimeout(t); t=setTimeout(()=>{ if(state.rows.length) render(); },150); });
   $('load').onclick = load;
+  $('area').addEventListener('change', () => load());
   ['start','end','text','user'].forEach(id => $(id).addEventListener('keydown', e => { if (e.key === 'Enter') load(); }));
 
   $('auto').addEventListener('change', (e)=>{
