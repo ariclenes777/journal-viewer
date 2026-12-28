@@ -1,0 +1,36 @@
+/* Depositos pendentes ha mais de @days dias (so leitura).
+   Pendente = deposito nao invalidado e sem nenhum contentor lido na rececao (RECEIVINGID vazio).
+   Data de chegada = primeira coluna de DEPOSIT parecida com ARRIVAL / EXPECTED / DELIVERY; se nao houver, CREATEDDATETIME.
+   Parametro: @days INT */
+SET NOCOUNT ON;
+SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;
+
+DECLARE @dcol sysname = (
+    SELECT TOP 1 COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_NAME = 'DEPOSIT' AND DATA_TYPE IN ('date', 'datetime', 'datetime2', 'smalldatetime')
+      AND (COLUMN_NAME LIKE '%ARRIV%' OR COLUMN_NAME LIKE '%EXPECT%' OR COLUMN_NAME LIKE '%DELIVER%')
+    ORDER BY CASE WHEN COLUMN_NAME LIKE '%ARRIV%' THEN 0 WHEN COLUMN_NAME LIKE '%EXPECT%' THEN 1 ELSE 2 END);
+IF @dcol IS NULL SET @dcol = 'CREATEDDATETIME';
+
+DECLARE @sql nvarchar(max) = N'
+SELECT TOP 500
+    d.DEPOSITREFERENCE AS Deposito,
+    ISNULL(c.NAME, CAST(d.DEPOSITSTATUS AS varchar(20))) AS Estado,
+    d.' + QUOTENAME(@dcol) + N' AS DataChegada,
+    DATEDIFF(day, d.' + QUOTENAME(@dcol) + N', GETDATE()) AS DiasPendente,
+    d.NOTIFIEDBY AS NotificadoPor,
+    d.CREATEDDATETIME AS Criado,
+    (SELECT COUNT(*) FROM DEPOSITCONTAINER dc WHERE dc.DEPOSITID = d.DEPOSITID AND dc.CONTAINERSTATUS <> -1) AS Recipientes,
+    (SELECT SUM(dc.DECLAREDAMOUNT) / 10000.0 FROM DEPOSITCONTAINER dc
+      WHERE dc.DEPOSITID = d.DEPOSITID AND dc.CONTAINERSTATUS <> -1
+        AND (dc.INITIALCONTAINERNMB IS NULL OR dc.CONTAINERNUMBER = dc.INITIALCONTAINERNMB)) AS Montante
+FROM DEPOSIT d
+LEFT JOIN COMMONSTATUSLOV c ON c.GROUPID = ''DEPOSIT.DEPOSITSTATUS'' AND c.STATUSID = d.DEPOSITSTATUS
+WHERE d.DEPOSITSTATUS <> -1
+  AND d.' + QUOTENAME(@dcol) + N' < DATEADD(day, -@days, CAST(GETDATE() AS date))
+  AND NOT EXISTS (SELECT 1 FROM DEPOSITCONTAINER dc
+                  WHERE dc.DEPOSITID = d.DEPOSITID AND dc.CONTAINERSTATUS <> -1 AND dc.RECEIVINGID IS NOT NULL)
+ORDER BY d.' + QUOTENAME(@dcol) + N' ASC;';
+
+EXEC sp_executesql @sql, N'@days int', @days = @days;
+SELECT @dcol AS ColunaData;

@@ -454,6 +454,26 @@ function Run-DashSql([string]$file, $d1, $d2) {
     return '{"error":' + (JStr $m) + '}'
   }
 }
+function Handle-StaleDeposits($ctx) {
+  # so leitura: depositos pendentes (sem rececao) ha mais de N dias, para escolher na pagina Apagar deposito
+  $days = 30
+  $q = Get-Qs $ctx 'days'
+  if ($q -match '^\d{1,4}$') { $days = [int]$q }
+  if ($days -lt 1) { $days = 1 }
+  $conn = New-Object System.Data.SqlClient.SqlConnection $cs.ConnectionString
+  try {
+    $conn.Open()
+    $cmd = $conn.CreateCommand()
+    $cmd.CommandTimeout = 120
+    $cmd.CommandText = Get-Content (Join-Path $root 'sql\stale_deposits.sql') -Raw -Encoding UTF8
+    $p1 = $cmd.Parameters.Add('@days', [System.Data.SqlDbType]::Int); $p1.Value = $days
+    $r = $cmd.ExecuteReader()
+    $sets = New-Object System.Collections.Generic.List[string]
+    do { $sets.Add((Read-Set $r 500)) } while ($r.NextResult())
+    $r.Close()
+  } finally { $conn.Close() }
+  Send-Json $ctx ('{"days":' + $days + ',"sets":[' + ($sets -join ',') + ']}')
+}
 function Handle-DashSummary($ctx) {
   $start = Get-Qs $ctx 'start'; $end = Get-Qs $ctx 'end'
   if ($start -notmatch '^\d{4}-\d{2}-\d{2}$' -or $end -notmatch '^\d{4}-\d{2}-\d{2}$') { Send-Error $ctx 'Datas invalidas. Usa AAAA-MM-DD.' 400; return }
@@ -543,7 +563,7 @@ $script:sessions = @{}
 $script:authFails = 0
 $script:authLockUntil = [datetime]::MinValue
 $script:protPages = @('/delete', '/unallocate', '/fixid', '/postrestore')
-$script:protApis  = @('/api/delete', '/api/unallocate', '/api/fixid', '/api/messages/install', '/api/postrestore')
+$script:protApis  = @('/api/delete', '/api/delete/stale', '/api/unallocate', '/api/fixid', '/api/messages/install', '/api/postrestore')
 
 function Write-AuthLog([string]$what) {
   $logDir = Join-Path $root 'logs'
@@ -739,6 +759,7 @@ while ($listener.IsListening) {
     elseif ($path -eq '/journal') { Send-File $ctx 'public\index.html' }
     elseif ($path -eq '/delete') { Send-File $ctx 'public\delete.html' }
     elseif ($path -eq '/api/delete' -and $ctx.Request.HttpMethod -eq 'POST') { Handle-Destructive $ctx 'deposit' }
+    elseif ($path -eq '/api/delete/stale') { Handle-StaleDeposits $ctx }
     elseif ($path -eq '/fixid') { Send-File $ctx 'public\fix_ids.html' }
     elseif ($path -eq '/api/fixid' -and $ctx.Request.HttpMethod -eq 'POST') { Handle-Destructive $ctx 'fixid' }
     elseif ($path -eq '/postrestore') { Send-File $ctx 'public\postrestore.html' }
