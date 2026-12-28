@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Apagar depósito</title>
+<title>Apagar pedidos</title>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#eef1f2;--surface:#fbfcfc;--ink:#14232b;--muted:#5d6e77;--line:#d5dcdf;--accent:#0f5c6e;--on-accent:#fff;--danger:#a3261b;--danger-bg:#fbe9e7;--ok:#17703a;--ok-bg:#e4f4ea;--zebra:#f4f7f8;color-scheme:light}
@@ -19,6 +19,7 @@ h1{margin:10px 0 14px;font-size:24px;letter-spacing:-.01em}
 .field{display:flex;flex-direction:column;gap:4px}
 .field label{font-size:12px;color:var(--muted)}
 input{height:36px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
+select{height:36px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
 button{height:36px;padding:0 16px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink);font:inherit;cursor:pointer}
 button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:500}
 button.danger{background:var(--danger);border-color:var(--danger);color:#fff;font-weight:600}
@@ -57,12 +58,13 @@ tbody tr:nth-child(even){background:var(--zebra)}
 <body>
 <main>
   <a class="back" href="/">← Início</a>
-  <h1>Apagar depósito e caixas</h1>
+  <h1>Apagar pedidos</h1>
   <div class="warn"><strong>Atenção:</strong> esta ferramenta altera e apaga dados. Faz sempre primeiro a simulação: corre tudo e desfaz no fim, sem gravar nada.</div>
 
   <div class="panel">
     <div class="steps"><span><b>1.</b> Simular</span><span>→</span><span><b>2.</b> Rever resultados</span><span>→</span><span><b>3.</b> Confirmar e gravar</span></div>
     <div class="row">
+      <div class="field"><label for="kind">Tipo de pedido</label><select id="kind"><option value="deposit">Depósito</option><option value="withdrawal" disabled>Levantamento (em breve)</option></select></div>
       <div class="field"><label for="ref">Referência do depósito</label><input id="ref" maxlength="30" placeholder="Ex.: 00004099D" autocomplete="off"></div>
       <div class="field"><label for="note">Nota (máx. 30 caracteres, opcional)</label><input id="note" maxlength="30" placeholder="Issue 00004099D"></div>
       <button class="primary" id="sim">Simular (não grava)</button>
