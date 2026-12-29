@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Leitor</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0b0f14;--surface:#111820;--ink:#d6e2ee;--muted:#7d8fa1;--line:#1f2a36;--accent:#38bdf8}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 "IBM Plex Sans",system-ui,sans-serif;padding:20px 20px 60px}
+main{max-width:1000px;margin:0 auto}
+a.back{color:var(--accent);text-decoration:none}
+h1{margin:10px 0 6px;font-size:24px}
+.lead{color:var(--muted);margin:0 0 16px}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:16px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;padding:3px;background:var(--surface)}
+.seg button{height:30px;padding:0 12px;border:0;border-radius:7px;background:transparent;color:var(--muted);font:500 13px "IBM Plex Sans",sans-serif;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--accent);color:#04121c}
+.code{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
+.code .hd{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.code h2{margin:0;font-size:17px;font-weight:600}
+.code p{margin:2px 0 12px;color:var(--muted);font-size:13px}
+.cmd{font:12px "IBM Plex Mono",monospace;color:var(--muted)}
+/* zona de silencio larga a volta do codigo: o leitor precisa dela */
+.bc{display:flex;justify-content:center;padding:28px 48px;border-radius:8px;background:#000}
+.bc img{display:block;max-width:100%;height:auto;image-rendering:pixelated;filter:invert(1)}
+body.normal .bc{background:#fff}
+body.normal .bc img{filter:none}
+body.big .bc img{width:100%}
+.note{font-size:13px;color:var(--muted);border-left:3px solid var(--accent);padding:6px 12px;margin:0 0 16px}
+@media print{.bar,.note,a.back{display:none}body{padding:0}}
+</style>
+<script src="/theme.js"></script>
+<link rel="stylesheet" href="/theme.css">
+</head>
+<body>
+<main>
+  <a class="back" href="/">← Início</a>
+  <h1>Leitor</h1>
+  <p class="lead">Lê um destes códigos com o leitor para mudar o que ele acrescenta no fim de cada leitura.</p>
+  <div class="bar">
+    <div class="seg" role="group" aria-label="Cores">
+      <button data-mode="inv">Branco sobre preto</button><button data-mode="normal">Preto sobre branco</button>
+    </div>
+    <div class="seg" role="group" aria-label="Tamanho">
+      <button data-size="std">Tamanho normal</button><button data-size="big">Maior</button>
+    </div>
+  </div>
+  <p class="note" id="note" hidden>Se o leitor não reagir aos códigos brancos sobre preto, usa <b>Preto sobre branco</b>: muitos leitores só leem códigos invertidos com a opção "Inverse / Video reverse" ativa.</p>
+
+    <section class="code">
+      <div class="hd"><h2>Add CR Suffix</h2><span class="cmd" title="Comando Honeywell (Code 128)">VSUFCR.</span></div>
+      <p>Acrescenta Enter (CR) no fim de cada leitura</p>
+      <div class="bc"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAkgAAABYAQAAAAAmLDWwAAAAc0lEQVR42u3MsQ2DMBRF0UcoXP4N8hdBeC2XkVJkLVOxBmxBYfGyRJpI9wxwpFY3u3jvSpV3T6tpSatpVYR7vSP88ZHyWJRxzUMRL9U7VMZ0Wr70TD30K0xMTExMTExMTExMTExMTExMTExMTExMTP80fQHlsh3bxZ0r6QAAAABJRU5ErkJggg==" alt="Código de barras Add CR Suffix" width="584" height="88"></div>
+    </section>
+    <section class="code">
+      <div class="hd"><h2>Add Tab Suffix</h2><span class="cmd" title="Comando Honeywell (Code 128)">SUFBK29909.</span></div>
+      <p>Acrescenta Tab no fim de cada leitura</p>
+      <div class="bc"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAwgAAABYAQAAAAB5GO3QAAAAh0lEQVR42u3NsQ0DIRAF0Y8vINwOvI2goy2yQ3JjSFeJuyBArAPX4MDSTDDpk1p9R+R4DbmaioeaTpnFqNty3MPDdC25rn5sU15niu/zVEmhvEoKm8eSWVfdZr3IQzH1dD306xAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ/kn4AA1yJMbItxgxAAAAAElFTkSuQmCC" alt="Código de barras Add Tab Suffix" width="776" height="88"></div>
+    </section>
+    <section class="code">
+      <div class="hd"><h2>Remove Suffix</h2><span class="cmd" title="Comando Honeywell (Code 128)">SUFCA2.</span></div>
+      <p>Tira o sufixo: a leitura fica só com o código</p>
+      <div class="bc"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAApwAAABVAQAAAADMSAldAAAAjUlEQVR42u3MoRXDMAwG4UsCDDuCNqk3S2DXcjdxNhAU0LMKC4vK/sP3Pjgtey2r2yE2x1r5MXlyzFpc1d6VVuPxumtRxeX0OC23GmQHqzuw7HHMVo61wc5wJjg/mywocIhFwiALYAYk8T13/pBQoUKFChUqVKhQoUKFChUqVKhQoUKFChUqVKhQoUIBPnCrPAXAReGeAAAAAElFTkSuQmCC" alt="Código de barras Remove Suffix" width="668" height="85"></div>
+    </section>
+</main>
+<script>
+(function(){
+  const get = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } };
+  const set = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+  function apply(){
+    const mode = get('leitor.mode', 'inv'), size = get('leitor.size', 'std');
+    document.body.classList.toggle('normal', mode === 'normal');
+    document.body.classList.toggle('big', size === 'big');
+    document.getElementById('note').hidden = mode !== 'inv';
+    document.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
+    document.querySelectorAll('[data-size]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.size === size)));
+  }
+  document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { set('leitor.mode', b.dataset.mode); apply(); });
+  document.querySelectorAll('[data-size]').forEach(b => b.onclick = () => { set('leitor.size', b.dataset.size); apply(); });
+  apply();
+})();
+</script>
+</body>
+</html>

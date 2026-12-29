@@ -971,6 +971,7 @@ while ($listener.IsListening) {
     elseif ($path -eq '/journal') { Send-File $ctx 'public\index.html' }
     elseif ($path -eq '/delete') { Send-File $ctx 'public\delete.html' }
     elseif ($path -eq '/room') { Send-File $ctx 'public\room.html' }
+    elseif ($path -eq '/leitor') { Send-File $ctx 'public\leitor.html' }
     elseif ($path -eq '/api/room') { Handle-Room $ctx }
     elseif ($path -eq '/api/delete' -and $ctx.Request.HttpMethod -eq 'POST') { Handle-Destructive $ctx 'deposit' }
     elseif ($path -eq '/api/delete/withdrawal' -and $ctx.Request.HttpMethod -eq 'POST') { Handle-Destructive $ctx 'withdrawal' }
