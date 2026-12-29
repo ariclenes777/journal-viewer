@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Trocar de sala</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef1f2;--surface:#fbfcfc;--ink:#14232b;--muted:#5d6e77;--line:#d5dcdf;--accent:#0f5c6e;--on-accent:#fff;--danger:#a3261b;--danger-bg:#fbe9e7;--ok:#17703a;--ok-bg:#e4f4ea;--zebra:#f4f7f8;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1a1f;--surface:#15232a;--ink:#e3ecef;--muted:#8fa3ad;--line:#26373f;--accent:#4fb3c9;--on-accent:#06222a;--danger:#ff9d92;--danger-bg:#3a1b18;--ok:#7fd7a0;--ok-bg:#16301f;--zebra:#182830;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 "IBM Plex Sans",system-ui,sans-serif;padding:20px 20px 60px}
+main{max-width:1000px;margin:0 auto}
+a.back{color:var(--accent);text-decoration:none}
+h1{margin:10px 0 14px;font-size:24px;letter-spacing:-.01em}
+.warn{background:var(--danger-bg);color:var(--danger);border-radius:8px;padding:10px 14px;margin-bottom:16px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:end}
+.field{display:flex;flex-direction:column;gap:4px}
+.field label{font-size:12px;color:var(--muted)}
+input{height:36px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
+button{height:36px;padding:0 16px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink);font:inherit;cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:500}
+button.danger{background:var(--danger);border-color:var(--danger);color:#fff;font-weight:600}
+button:disabled{opacity:.45;cursor:not-allowed}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.steps{display:flex;gap:8px;margin-bottom:14px;color:var(--muted);font-size:13px}
+.steps b{color:var(--ink)}
+.msg{padding:10px 14px;border-radius:8px;margin-bottom:16px}
+.msg.err{background:var(--danger-bg);color:var(--danger)}
+.msg.ok{background:var(--ok-bg);color:var(--ok)}
+.tot{display:flex;gap:24px;flex-wrap:wrap;margin-bottom:12px}
+.tot div{font-size:13px;color:var(--muted)}
+.tot strong{display:block;font-size:22px;color:var(--ink)}
+details{border-bottom:1px solid var(--line)}
+summary{display:flex;justify-content:space-between;gap:12px;padding:8px 4px;cursor:pointer}
+summary .n{font-family:"IBM Plex Mono",monospace;color:var(--muted)}
+summary .n.hot{color:var(--danger);font-weight:600}
+.scroll{overflow:auto;margin:0 0 10px;border:1px solid var(--line);border-radius:6px}
+table{border-collapse:collapse;font:12px "IBM Plex Mono",monospace;width:max-content;min-width:100%}
+th,td{padding:4px 10px;text-align:left;white-space:nowrap;border-bottom:1px solid var(--line)}
+tbody tr:nth-child(even){background:var(--zebra)}
+#confirmBox{display:none;border-color:var(--danger)}
+code{font-family:"IBM Plex Mono",monospace;font-size:12px}
+ul.todo{margin:6px 0 0;padding-left:20px}
+
+.rooms{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px;margin:4px 0 14px}
+.room{display:flex;align-items:center;gap:10px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--bg);cursor:pointer;text-align:left;height:auto;font:inherit;color:var(--ink)}
+.room:hover{border-color:var(--accent)}
+.room input{width:16px;height:16px;accent-color:var(--accent);margin:0}
+.room.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset;background:color-mix(in srgb,var(--accent) 10%,var(--surface))}
+.room .nm{flex:1}
+.tag{font-size:11px;font-weight:600;padding:2px 8px;border-radius:99px;background:var(--ok-bg);color:var(--ok);white-space:nowrap}
+.path{font:12px "IBM Plex Mono",monospace;color:var(--muted);word-break:break-all}
+.hint{font-size:13px;color:var(--muted);margin:0}
+</style>
+<script src="/progress.js"></script>
+<script src="/theme.js"></script>
+<link rel="stylesheet" href="/theme.css">
+</head>
+<body>
+<main>
+  <a class="back" href="/">← Início</a>
+  <h1>Trocar de sala</h1>
+  <div id="adm"></div>
+
+  <div class="panel">
+    <div class="steps"><span><b>1.</b> Escolher a sala</span><span>→</span><span><b>2.</b> Trocar</span><span>→</span><span><b>3.</b> Reabrir o Compass VMS</span></div>
+    <div class="rooms" id="rooms"><p class="hint">A ler o ficheiro…</p></div>
+    <div class="row">
+      <button class="primary" id="go" disabled>Trocar de sala</button>
+      <span class="hint" id="info"></span>
+    </div>
+  </div>
+
+  <div id="msg" role="status" aria-live="polite"></div>
+  <p class="path" id="path"></p>
+</main>
+
+<script>
+(function(){
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  let current = '', chosen = '';
+
+  function render(d){
+    current = (d.rooms.find(r => r.active) || {}).value || '';
+    if (!chosen || chosen === current) chosen = current;
+    $('path').textContent = 'Ficheiro: ' + d.path;
+    $('adm').innerHTML = d.admin ? '' : '<div class="warn"><strong>Sem permissões de administrador.</strong> Consegues ver as salas, mas para trocar fecha o start.bat, abre-o outra vez e carrega em Sim na pergunta do Windows.</div>';
+    if (!d.rooms.length) { $('rooms').innerHTML = '<p class="hint">Não encontrei linhas &lt;add key="Room" …/&gt; no ficheiro.</p>'; return; }
+    $('rooms').innerHTML = d.rooms.map(r =>
+      '<label class="room' + (r.value === chosen ? ' sel' : '') + '"><input type="radio" name="room" value="' + esc(r.value) + '"' + (r.value === chosen ? ' checked' : '') + '><span class="nm">' + esc(r.value) + '</span>' + (r.active ? '<span class="tag">Ativa</span>' : '') + '</label>').join('');
+    $('rooms').querySelectorAll('input').forEach(i => i.onchange = () => { chosen = i.value; render(d); });
+    update();
+  }
+  function update(){
+    const same = !chosen || chosen === current;
+    $('go').disabled = same;
+    $('go').textContent = same ? 'Trocar de sala' : 'Trocar para ' + chosen;
+    $('info').textContent = same ? 'Sala ativa: ' + (current || '—') : 'De ' + (current || '—') + ' para ' + chosen;
+  }
+  async function load(){
+    try {
+      const r = await Progress.fetch('/api/room'); const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'Erro');
+      render(d);
+    } catch (e) { $('rooms').innerHTML = ''; $('msg').innerHTML = '<div class="msg err">' + esc(e.message) + '</div>'; }
+  }
+  $('go').onclick = async () => {
+    if (!chosen || chosen === current) return;
+    $('go').disabled = true; $('msg').innerHTML = '';
+    try {
+      const r = await Progress.fetch('/api/room', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ room: chosen }) });
+      const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Erro');
+      render(d);
+      $('msg').innerHTML = '<div class="msg ok">Sala trocada para <strong>' + esc(current) + '</strong>. Fecha e abre o Compass VMS para começar a usar esta sala. Foi guardada uma cópia do ficheiro anterior em backups\\.</div>';
+    } catch (e) { $('msg').innerHTML = '<div class="msg err">' + esc(e.message) + '</div>'; update(); }
+  };
+  load();
+})();
+</script>
+</body>
+</html>

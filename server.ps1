@@ -663,13 +663,119 @@ function Handle-Seals($ctx) {
   Send-Json $ctx ('{"codes":[' + (($codes | ForEach-Object { JStr $_ }) -join ',') + '],"seals":' + $set1 + '}')
 }
 
+# ---------- Trocar de sala (Compass VMS.dll.config) ----------
+# Comenta / descomenta as linhas <add key="Room" value="..."/> de <appSettings>, como se faz a mao.
+# Antes de gravar: copia o ficheiro para backups\, confirma que o XML continua valido e que fica uma so sala ativa.
+$script:roomRx = '^(?<ind>\s*)(?<open><!--\s*)?<add\s+key\s*=\s*"Room"\s+value\s*=\s*"(?<val>[^"]*)"\s*/>(?<close>\s*-->)?\s*$'
+
+function Get-CompassConfigPath {
+  $pth = [string]$cfg.compassConfig
+  if (-not $pth) { $pth = 'C:\Program Files (x86)\Giesecke Devrient\Compass VMS\Compass VMS.dll.config' }
+  return $pth
+}
+
+function Read-TextKeep([string]$path) {
+  # le o ficheiro guardando a codificacao (UTF-8 com/sem BOM, ou ANSI) e o fim de linha, para gravar igual
+  $bytes = [IO.File]::ReadAllBytes($path)
+  $bom = ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF)
+  $start = if ($bom) { 3 } else { 0 }
+  $utf8 = New-Object System.Text.UTF8Encoding($false, $true)
+  try { $text = $utf8.GetString($bytes, $start, $bytes.Length - $start); $enc = 'utf8' }
+  catch { $text = [Text.Encoding]::GetEncoding(1252).GetString($bytes); $enc = 'ansi' }
+  $nl = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
+  return @{ text = $text; bom = $bom; enc = $enc; nl = $nl }
+}
+
+function Get-RoomInfo([string]$path) {
+  $f = Read-TextKeep $path
+  $rooms = New-Object System.Collections.Generic.List[object]
+  foreach ($line in ($f.text -split "`r?`n")) {
+    $m = [regex]::Match($line, $script:roomRx)
+    if ($m.Success) {
+      $commented = $m.Groups['open'].Success -and $m.Groups['close'].Success
+      $rooms.Add(@{ value = $m.Groups['val'].Value; active = (-not $commented) })
+    }
+  }
+  return @{ file = $f; rooms = $rooms }
+}
+
+function Set-RoomText([hashtable]$f, [string]$room) {
+  # devolve o texto novo com so $room ativa; erro se a sala nao existir ou o resultado nao for valido
+  $lines = $f.text -split "`r?`n"
+  $found = 0; $active = 0
+  for ($i = 0; $i -lt $lines.Length; $i++) {
+    $m = [regex]::Match($lines[$i], $script:roomRx)
+    if (-not $m.Success) { continue }
+    $v = $m.Groups['val'].Value; $ind = $m.Groups['ind'].Value
+    $add = '<add key="Room" value="' + $v + '"/>'
+    if ($v -ceq $room) { $lines[$i] = $ind + $add; $found++; $active++ }
+    else { $lines[$i] = $ind + '<!-- ' + $add + ' -->' }
+  }
+  if ($found -ne 1) { throw ('A sala "' + $room + '" nao existe no ficheiro (ou aparece ' + $found + ' vezes).') }
+  $new = $lines -join $f.nl
+  try { [void]([xml]$new) } catch { throw ('O ficheiro ficaria com XML invalido; nada foi gravado. ' + $_.Exception.Message) }
+  $chk = Get-RoomsFromText $new
+  if (@($chk | Where-Object { $_.active }).Count -ne 1) { throw 'Depois da troca nao ficaria exatamente uma sala ativa; nada foi gravado.' }
+  return $new
+}
+
+function Get-RoomsFromText([string]$text) {
+  foreach ($line in ($text -split "`r?`n")) {
+    $m = [regex]::Match($line, $script:roomRx)
+    if ($m.Success) { @{ value = $m.Groups['val'].Value; active = -not ($m.Groups['open'].Success -and $m.Groups['close'].Success) } }
+  }
+}
+
+function Write-TextKeep([string]$path, [hashtable]$f, [string]$text) {
+  if ($f.enc -eq 'ansi') { $bytes = [Text.Encoding]::GetEncoding(1252).GetBytes($text) }
+  else {
+    $body = (New-Object System.Text.UTF8Encoding($false)).GetBytes($text)
+    if ($f.bom) { [byte[]]$bytes = [byte[]](0xEF, 0xBB, 0xBF) + $body } else { $bytes = $body }
+  }
+  [IO.File]::WriteAllBytes($path, $bytes)
+}
+
+function Test-IsAdmin {
+  $id = [Security.Principal.WindowsIdentity]::GetCurrent()
+  return (New-Object Security.Principal.WindowsPrincipal($id)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+function Handle-Room($ctx) {
+  $path = Get-CompassConfigPath
+  if (-not (Test-Path -LiteralPath $path)) { Send-Error $ctx ('Nao encontrei o ficheiro: ' + $path + ' (podes indicar outro caminho em config.json, "compassConfig").') 404; return }
+  if ($ctx.Request.HttpMethod -eq 'POST') {
+    $sr = New-Object IO.StreamReader($ctx.Request.InputStream, [Text.Encoding]::UTF8)
+    $body = $sr.ReadToEnd() | ConvertFrom-Json
+    $room = [string]$body.room
+    if (-not $room -or $room.Length -gt 100) { Send-Error $ctx 'Escolhe uma sala.' 400; return }
+    $info = Get-RoomInfo $path
+    $before = @($info.rooms | Where-Object { $_.active } | ForEach-Object { $_.value }) -join ', '
+    try { $new = Set-RoomText $info.file $room } catch { Send-Error $ctx $_.Exception.Message 400; return }
+    $bdir = Join-Path $root 'backups'
+    if (-not (Test-Path $bdir)) { New-Item -ItemType Directory -Path $bdir | Out-Null }
+    $bak = Join-Path $bdir ('Compass VMS.dll.config.' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+    Copy-Item -LiteralPath $path -Destination $bak
+    try { Write-TextKeep $path $info.file $new }
+    catch [UnauthorizedAccessException] { Send-Error $ctx 'Sem permissao para gravar em Program Files. Fecha e abre o start.bat e aceita a pergunta de administrador.' 403; return }
+    catch { Send-Error $ctx ('Nao foi possivel gravar: ' + $_.Exception.Message) 500; return }
+    $logDir = Join-Path $root 'logs'
+    if (-not (Test-Path $logDir)) { New-Item -ItemType Directory -Path $logDir | Out-Null }
+    Add-Content (Join-Path $logDir 'delete-audit.log') ("{0:yyyy-MM-dd HH:mm:ss} | {1}\{2} | TROCAR-SALA | {3} -> {4} | backup={5}" -f (Get-Date), $env:USERDOMAIN, $env:USERNAME, $before, $room, $bak)
+  }
+  $info = Get-RoomInfo $path
+  $list = ($info.rooms | ForEach-Object { '{"value":' + (JStr $_.value) + ',"active":' + $(if ($_.active) { 'true' } else { 'false' }) + '}' }) -join ','
+  $adm = if (Test-IsAdmin) { 'true' } else { 'false' }
+  $saved = if ($ctx.Request.HttpMethod -eq 'POST') { 'true' } else { 'false' }
+  Send-Json $ctx ('{"path":' + (JStr $path) + ',"admin":' + $adm + ',"saved":' + $saved + ',"rooms":[' + $list + ']}')
+}
+
 # ---------- Autenticacao da area "Alterar dados" ----------
 # Password guardada so como hash PBKDF2 (auth.json, com sal). Sessao em memoria, cookie HttpOnly, expira ao fim de 30 min sem uso.
 $script:sessions = @{}
 $script:authFails = 0
 $script:authLockUntil = [datetime]::MinValue
-$script:protPages = @('/delete', '/unallocate', '/fixid', '/postrestore')
-$script:protApis  = @('/api/delete', '/api/delete/withdrawal', '/api/delete/stale', '/api/delete/batch', '/api/unallocate', '/api/fixid', '/api/messages/install', '/api/postrestore')
+$script:protPages = @('/room', '/delete', '/unallocate', '/fixid', '/postrestore')
+$script:protApis  = @('/api/room', '/api/delete', '/api/delete/withdrawal', '/api/delete/stale', '/api/delete/batch', '/api/unallocate', '/api/fixid', '/api/messages/install', '/api/postrestore')
 
 function Write-AuthLog([string]$what) {
   $logDir = Join-Path $root 'logs'
@@ -864,6 +970,8 @@ while ($listener.IsListening) {
     elseif ($path -eq '/') { Send-File $ctx 'public\home.html' }
     elseif ($path -eq '/journal') { Send-File $ctx 'public\index.html' }
     elseif ($path -eq '/delete') { Send-File $ctx 'public\delete.html' }
+    elseif ($path -eq '/room') { Send-File $ctx 'public\room.html' }
+    elseif ($path -eq '/api/room') { Handle-Room $ctx }
     elseif ($path -eq '/api/delete' -and $ctx.Request.HttpMethod -eq 'POST') { Handle-Destructive $ctx 'deposit' }
     elseif ($path -eq '/api/delete/withdrawal' -and $ctx.Request.HttpMethod -eq 'POST') { Handle-Destructive $ctx 'withdrawal' }
     elseif ($path -eq '/api/delete/stale') { Handle-StaleDeposits $ctx }
