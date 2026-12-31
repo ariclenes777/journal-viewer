@@ -96,14 +96,15 @@ details.grp summary .gc{min-width:0}
 .scroll{overflow:auto;border:1px solid var(--line);border-radius:6px}
 .sumh{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
 .sumh h2{margin:0;font-size:16px;font-weight:600;flex:1}
-.sumk{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
-.sumk .pill{min-width:0}
-table.sum{width:100%;border-collapse:collapse;font-size:13px}
-table.sum th,table.sum td{padding:6px 10px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
-table.sum th{font-size:12px;color:var(--muted);font-weight:500}
-table.sum td.m{font-family:"IBM Plex Mono",monospace}
-table.sum td.w{white-space:normal;color:var(--muted)}
-table.sum .pill{min-width:0;font-size:12px;padding:2px 8px}
+.stcs{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;align-items:start}
+.stc{border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.stc summary{display:flex;flex-direction:column;gap:2px;padding:12px 16px;cursor:pointer;list-style:none}
+.stc summary::-webkit-details-marker{display:none}
+.stc .sl{font-size:13px;font-weight:500}
+.stc .sn{font-size:30px;font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.stc .sc{padding:0 16px 12px;font:12px/1.7 "IBM Plex Mono",monospace;color:var(--muted);max-height:260px;overflow:auto}
+.stc.used .sl{color:var(--err)}.stc.free .sl{color:var(--ok)}.stc.pend .sl,.stc.warn .sl{color:var(--warn)}.stc.inv .sl{color:var(--muted)}
+.stc.pend{border-color:var(--warn)}
 .scroll table{border-collapse:collapse;font:12px "IBM Plex Mono",monospace;min-width:100%}
 .scroll th,.scroll td{padding:4px 10px;text-align:left;white-space:nowrap;border-bottom:1px solid var(--line)}
 </style>
@@ -279,26 +280,29 @@ table.sum .pill{min-width:0;font-size:12px;padding:2px 8px}
     }
     return merged;
   }
+  // Mensagem SAP: so contagens por estado (os detalhes so aparecem quando se colam barcodes soltos)
   function summaryHtml(items, d){
-    const count = {}, seen = {};
-    const rows = items.map(it => {
-      const v = verdict(it.code, d); count[v.label] = (count[v.label] || 0) + 1;
-      const dup = seen[it.code] ? ' (repetido na mensagem)' : ''; seen[it.code] = 1;
+    const groups = { pend: [], used: [], free: [], inv: [] }, seen = {}, dups = [], other = [];
+    items.forEach(it => {
+      if (seen[it.code]) { dups.push(it.code); return; }
+      seen[it.code] = 1;
+      const v = verdict(it.code, d); (groups[v.cls] || (groups[v.cls] = [])).push(it.code);
       const live = rowsFor(d.containers, 'CONTAINERNUMBER', it.code).filter(r => Number(pick(r, 'CONTAINERSTATUS')) !== -1);
-      const deps = Array.from(new Set(live.map(r => pick(r, 'DEPOSITREFERENCE')).filter(Boolean)));
-      let note = (v.cls === 'free' ? 'Não existe no VMS: a notificação deste selo não chegou (ou falhou).' : v.why) + dup;
-      if (it.dep && deps.length && !deps.some(x => String(x).trim() === it.dep)) note = 'No VMS está no depósito ' + deps.join(', ') + ', não no ' + it.dep + '. ' + note;
-      return { it, v, deps, note };
+      const deps = Array.from(new Set(live.map(r => String(pick(r, 'DEPOSITREFERENCE') || '').trim()).filter(Boolean)));
+      if (it.dep && deps.length && !deps.includes(it.dep)) other.push(it.code + ' (' + deps.join(', ') + ')');
     });
-    const order = ['Por receber', 'Recebido (usado)', 'Não usado', 'Invalidado'];
-    const cls = { 'Por receber': 'pend', 'Recebido (usado)': 'used', 'Não usado': 'free', 'Invalidado': 'inv' };
-    const chips = order.filter(k => count[k]).map(k => '<span class="pill ' + cls[k] + '">' + esc(k) + ': ' + count[k] + '</span>').join('');
+    const defs = [['used', 'Usados'], ['free', 'Não usados'], ['pend', 'Pendentes'], ['inv', 'Invalidados']];
     const refs = Array.from(new Set(items.map(x => x.dep).filter(Boolean)));
-    return '<div class="panel" id="sum"><div class="sumh"><h2>Estado dos selos da mensagem' + (refs.length ? ' · depósito ' + esc(refs.join(', ')) : '') + ' · ' + items.length + ' selos</h2><button class="sec" id="cpy">Copiar resumo</button></div>' +
-      '<div class="sumk">' + chips + '</div><div class="scroll"><table class="sum"><thead><tr><th>#</th><th>Selo</th><th>Estado</th><th>Depósito no VMS</th><th>Material</th><th>Nota</th></tr></thead><tbody>' +
-      rows.map((x, i) => '<tr><td>' + (i + 1) + '</td><td class="m">' + esc(x.it.code) + '</td><td><span class="pill ' + x.v.cls + '">' + esc(x.v.label) + '</span></td><td class="m">' + esc(x.deps.join(', ') || '—') + '</td><td class="m">' + esc(x.it.mat || '—') + '</td><td class="w">' + esc(x.note) + '</td></tr>').join('') +
-      '</tbody></table></div></div>';
+    const total = Object.keys(seen).length;
+    const card = (cls, label, list) => '<details class="stc ' + cls + '"><summary><span class="sl">' + esc(label) + '</span><span class="sn">' + list.length + '</span></summary>' +
+      (list.length ? '<div class="sc">' + list.map(esc).join('<br>') + '</div>' : '') + '</details>';
+    const extra = (dups.length ? card('warn', 'Repetidos na mensagem', dups) : '') + (other.length ? card('warn', 'Noutro depósito', other) : '');
+    S.text = 'Depósito ' + (refs.join(', ') || '—') + ' - ' + total + ' selos\n' + defs.map(([k, l]) => l + ': ' + groups[k].length).join('\n') +
+      (dups.length ? '\nRepetidos na mensagem: ' + dups.length : '') + (other.length ? '\nNoutro depósito: ' + other.length : '');
+    return '<div class="panel" id="sum"><div class="sumh"><h2>Mensagem SAP' + (refs.length ? ' · depósito ' + esc(refs.join(', ')) : '') + ' · ' + total + ' selos</h2><button class="sec" id="cpy">Copiar</button></div>' +
+      '<div class="stcs">' + defs.map(([k, l]) => card(k, l, groups[k])).join('') + extra + '</div></div>';
   }
+  const S = { text: '' };
   async function check(){
     const raw = $('codes').value;
     msgItems = parseMessage(raw);
@@ -308,14 +312,10 @@ table.sum .pill{min-width:0;font-size:12px;padding:2px 8px}
     $('msg').textContent = ''; $('go').disabled = true;
     try {
       const d = await fetchAll(list);
-      const rows = d.codes.map(c => { const v = verdict(c, d); return '<div class="res"><span class="pill ' + v.cls + '">' + v.label + '</span><div><div class="code">' + esc(c) + '</div><div class="why">' + esc(v.why) + '</div>' + details(c, d) + '</div></div>'; }).join('');
-      $('out').innerHTML = '<div class="panel">' + rows + '</div>' + (msgItems ? summaryHtml(msgItems, d) : '');
+      const rows = msgItems ? '' : d.codes.map(c => { const v = verdict(c, d); return '<div class="res"><span class="pill ' + v.cls + '">' + v.label + '</span><div><div class="code">' + esc(c) + '</div><div class="why">' + esc(v.why) + '</div>' + details(c, d) + '</div></div>'; }).join('');
+      $('out').innerHTML = msgItems ? summaryHtml(msgItems, d) : '<div class="panel">' + rows + '</div>';
       if (msgItems) {
-        $('msg').innerHTML = '<div class="hint" style="margin-bottom:12px">Mensagem SAP lida: ' + msgItems.length + ' selos. <a href="#sum">Ver o resumo no fim ↓</a></div>';
-        $('cpy').onclick = () => {
-          const tsv = ['Selo\tEstado\tDeposito VMS\tMaterial\tNota'].concat(Array.from($('sum').querySelectorAll('tbody tr')).map(tr => Array.from(tr.cells).slice(1).map(td => td.textContent).join('\t'))).join('\n');
-          navigator.clipboard.writeText(tsv).then(() => { $('cpy').textContent = 'Copiado'; setTimeout(() => $('cpy').textContent = 'Copiar resumo', 1500); });
-        };
+        $('cpy').onclick = () => navigator.clipboard.writeText(S.text).then(() => { $('cpy').textContent = 'Copiado'; setTimeout(() => $('cpy').textContent = 'Copiar', 1500); });
       }
     } catch (e) {
       $('out').innerHTML = ''; $('msg').innerHTML = '<div class="err">' + esc(e.message) + '</div>';
