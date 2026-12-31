@@ -1,6 +1,7 @@
 ﻿/* Lista de barcodes (DEPOSITCONTAINER com CONTAINERTYPE = 21)
    Devolve so as colunas necessarias, para a lista carregar depressa:
-   CONTAINERNUMBER, o numero inicial (INITIALCONTAINERNMB), DECLAREDAMOUNT, CONTAINERSTATUS e a referencia do deposito.
+   CONTAINERNUMBER, o numero inicial (INITIALCONTAINERNMB), DECLAREDAMOUNT, CONTAINERSTATUS, a referencia do deposito
+   e Recebido (1 = tem RECEIVINGID, linha em RECEIVINGCONTAINER ou ja esta no inventario; 0 = por receber).
    O nome da coluna do numero inicial e procurado na tabela (comeca por INITIALCONTAINER), por isso nao depende da grafia exata.
    A denominacao e calculada na pagina: DECLAREDAMOUNT / 10000. */
 SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;
@@ -24,7 +25,11 @@ SELECT dc.CONTAINERNUMBER,
        dc.' + QUOTENAME(@init) + N' AS INITIALCONTAINERNMB,
        dc.DECLAREDAMOUNT,
        dc.CONTAINERSTATUS,
-       d.DEPOSITREFERENCE
+       d.DEPOSITREFERENCE,
+       CASE WHEN dc.RECEIVINGID IS NOT NULL
+                   OR EXISTS (SELECT 1 FROM RECEIVINGCONTAINER r WHERE r.CONTAINERNUMBER = dc.CONTAINERNUMBER)
+                   OR EXISTS (SELECT 1 FROM INVENTORYCONTAINER ic WHERE ic.CONTAINERBARCODE = dc.CONTAINERNUMBER)
+              THEN 1 ELSE 0 END AS Recebido
 FROM DEPOSITCONTAINER dc
 LEFT JOIN DEPOSIT d ON d.DEPOSITID = dc.DEPOSITID
 WHERE dc.CONTAINERTYPE = 21

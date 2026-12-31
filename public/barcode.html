@@ -31,7 +31,17 @@ button:disabled{opacity:.5}
 .pill{flex:none;min-width:130px;text-align:center;padding:4px 10px;border-radius:99px;font-weight:600;font-size:13px}
 .pill.used{background:var(--err-bg);color:var(--err)}
 .pill.free{background:var(--ok-bg);color:var(--ok)}
-.pill.inv{background:var(--warn-bg);color:var(--warn)}
+.pill.inv{background:var(--zebra);color:var(--muted)}
+.pill.pend{background:var(--warn-bg);color:var(--warn)}
+.bc.pend{border-color:var(--warn);background:var(--warn-bg);color:var(--warn)}
+.chip.pend{background:var(--warn-bg);border-color:var(--warn);color:var(--warn)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;padding:2px;background:var(--surface)}
+.seg button{height:30px;padding:0 12px;border:0;border-radius:6px;background:transparent;color:var(--muted);font-weight:500}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:-6px 0 12px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px;border:1px solid var(--line);background:var(--bg)}
+.legend i.pend{background:var(--warn-bg);border-color:var(--warn)}
+.legend i.inv{opacity:.55}
 .code{font:14px "IBM Plex Mono",monospace;font-weight:500}
 .why{color:var(--muted);margin-top:2px}
 .facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px 18px;margin-top:12px}
@@ -114,6 +124,9 @@ details.grp summary .gc{min-width:0}
   <section id="viewList" hidden>
     <div class="ltool">
       <button type="button" id="lfbtn" class="fbtn" aria-expanded="false" aria-controls="lfpanel" aria-label="Filtros" title="Filtros"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18l-7 8v6l-4 2v-8z"/></svg><span id="lfbadge" hidden>0</span></button>
+      <div class="seg" role="group" aria-label="Estado" id="lst">
+        <button type="button" data-st="all" aria-pressed="true">Todos</button><button type="button" data-st="pend" aria-pressed="false">Por receber</button><button type="button" data-st="rec" aria-pressed="false">Recebidos</button>
+      </div>
       <button class="sec" id="lrel">Atualizar lista</button>
       <span class="hint" id="lfsum"></span>
       <div id="lfpanel" hidden>
@@ -127,6 +140,7 @@ details.grp summary .gc{min-width:0}
     </div>
     <div id="lmsg" role="status" aria-live="polite"></div>
     <div class="kpis" id="lkpi"></div>
+    <div class="legend"><span><i></i>Recebido</span><span><i class="pend"></i>Por receber</span><span><i class="inv"></i><s>Invalidado</s></span></div>
     <div class="panel" id="lden" hidden></div>
     <div id="lgroups"></div>
   </section>
@@ -159,10 +173,12 @@ details.grp summary .gc{min-width:0}
     const refs = a => Array.from(new Set(a.map(r => pick(r, 'DEPOSITREFERENCE')).filter(Boolean))).join(', ');
     if (cs.length) {
       const live = cs.filter(r => Number(pick(r, 'CONTAINERSTATUS')) !== -1);
-      if (!live.length) return { cls: 'inv', label: 'Usado (invalidado)', why: 'Todos os registos estão invalidados (CONTAINERSTATUS = -1).' };
-      return { cls: 'used', label: 'Já foi usado', why: cs.length > 1 ? 'Encontrado em ' + cs.length + ' registos.' : '' };
+      if (!live.length) return { cls: 'inv', label: 'Invalidado', why: 'Todos os registos estão invalidados (CONTAINERSTATUS = -1).' };
+      const got = live.some(r => Number(pick(r, 'Recebido')) === 1 || pick(r, 'Recebido') === undefined) || rowsFor(d.receiving, 'CONTAINERNUMBER', code).length > 0;
+      if (!got) return { cls: 'pend', label: 'Por receber', why: 'Notificado no depósito ' + (refs(live) || '—') + ', ainda não foi recebido.' };
+      return { cls: 'used', label: 'Recebido (usado)', why: cs.length > 1 ? 'Encontrado em ' + cs.length + ' registos.' : '' };
     }
-    if (us.length) return { cls: 'used', label: 'Já foi usado', why: 'Existe como unidade dentro de uma caixa. Depósito: ' + (refs(us) || '—') + '.' };
+    if (us.length) return { cls: 'used', label: 'Recebido (usado)', why: 'Existe como unidade dentro de uma caixa. Depósito: ' + (refs(us) || '—') + '.' };
     return { cls: 'free', label: 'Não usado', why: '' };
   }
 
@@ -232,7 +248,8 @@ details.grp summary .gc{min-width:0}
     } finally { $('go').disabled = false; }
   }
   // ===== Lista de barcodes (CONTAINERTYPE = 21) =====
-  const L = { rows: [], loaded: false, groups: [] };
+  const L = { rows: [], loaded: false, groups: [], st: 'all' };
+  const stOf = r => Number(r.st) === -1 ? 'inv' : (r.rec ? 'rec' : 'pend');
   const nat = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true });
   const cmpDen = (a, b) => a === null ? 1 : b === null ? -1 : a - b;
   const fmtDen = v => v === null ? 'sem valor' : v.toLocaleString('pt-PT', { maximumFractionDigits: 4 });
@@ -240,11 +257,12 @@ details.grp summary .gc{min-width:0}
   const kpi = (l, v) => '<div class="kpi"><div class="kl">' + l + '</div><div class="kn">' + v + '</div></div>';
   const parseDen = t => { const s = String(t).replace(/[\s ]/g, '').replace(',', '.'); return /^\d+(\.\d+)?$/.test(s) ? Number(s) : null; };
 
-  function lfiltered(){
+  function lfiltered(anySt){
     const q = $('lq').value.trim().toLowerCase();
     const dRaw = $('ld').value.trim(), dNum = dRaw ? parseDen(dRaw) : null;
     const i = $('li').value.trim().toLowerCase();
     return L.rows.filter(r =>
+      (anySt || L.st === 'all' || stOf(r) === L.st) &&
       (!q || r.code.toLowerCase().includes(q)) &&
       (!i || r.init.toLowerCase().includes(i)) &&
       (!dRaw || (dNum !== null ? (r.den !== null && Math.abs(r.den - dNum) < 1e-9) : fmtDen(r.den).toLowerCase().includes(dRaw.toLowerCase()))));
@@ -254,7 +272,7 @@ details.grp summary .gc{min-width:0}
     rows.forEach(r => {
       let g = m.get(r.init);
       if (!g) { g = { init: r.init, n: 0, dens: new Map(), items: [] }; m.set(r.init, g); }
-      g.n++; g.items.push(r); g.dens.set(r.den, (g.dens.get(r.den) || 0) + 1);
+      g.n++; if (stOf(r) === 'pend') g.pend = (g.pend || 0) + 1; g.items.push(r); g.dens.set(r.den, (g.dens.get(r.den) || 0) + 1);
     });
     return Array.from(m.values()).sort((a, b) => nat(a.init, b.init));
   }
@@ -268,8 +286,8 @@ details.grp summary .gc{min-width:0}
       html += '<div class="dh">Denominação <b>' + esc(fmtDen(den)) + '</b> · ' + nfmt(n) + (n === 1 ? ' barcode' : ' barcodes') + '</div><div class="bcs">';
       for (const r of items) {
         if (shown >= CAP) break; shown++;
-        const inv = Number(r.st) === -1;
-        html += '<button type="button" class="bc' + (inv ? ' inv' : '') + '" data-code="' + esc(r.code) + '" title="' + (inv ? 'Invalidado. ' : '') + 'Clica para verificar este barcode">' + esc(r.code) + '</button>';
+        const st = stOf(r), tl = { inv: 'Invalidado', pend: 'Por receber', rec: 'Recebido' }[st];
+        html += '<button type="button" class="bc ' + st + '" data-code="' + esc(r.code) + '" title="' + tl + (r.dep ? ' · depósito ' + esc(r.dep) : '') + '. Clica para verificar.">' + esc(r.code) + '</button>';
       }
       html += '</div>';
     });
@@ -282,7 +300,10 @@ details.grp summary .gc{min-width:0}
     const rows = lfiltered(), gs = lgroup(rows); L.groups = gs;
     const dens = new Map(); rows.forEach(r => dens.set(r.den, (dens.get(r.den) || 0) + 1));
     const dKeys = Array.from(dens.keys()).sort(cmpDen);
+    const base = L.st === 'all' ? rows : lfiltered(true);
+    const nPend = base.filter(r => stOf(r) === 'pend').length, nRec = base.filter(r => stOf(r) === 'rec').length;
     $('lkpi').innerHTML = kpi('Barcodes', nfmt(rows.length) + (rows.length !== L.rows.length ? ' <small>de ' + nfmt(L.rows.length) + '</small>' : '')) +
+      kpi('Por receber', nfmt(nPend)) + kpi('Recebidos', nfmt(nRec)) +
       kpi('Nºs iniciais', nfmt(gs.length)) + kpi('Denominações', nfmt(dKeys.length));
     const max = Math.max(1, ...Array.from(dens.values()));
     $('lden').hidden = !dKeys.length;
@@ -291,10 +312,10 @@ details.grp summary .gc{min-width:0}
     const SHOW = 1000, open = gs.length <= 3;
     $('lgroups').innerHTML = gs.length ? gs.slice(0, SHOW).map((g, i) => {
       const dl = denList(g);
-      const chips = dl.slice(0, 8).map(([d, n]) => '<span class="chip">' + esc(fmtDen(d)) + ' <b>× ' + nfmt(n) + '</b></span>').join('') + (dl.length > 8 ? '<span class="chip">+' + (dl.length - 8) + '</span>' : '');
+      const chips = (g.pend ? '<span class="chip pend">' + nfmt(g.pend) + ' por receber</span>' : '') + dl.slice(0, 8).map(([d, n]) => '<span class="chip">' + esc(fmtDen(d)) + ' <b>× ' + nfmt(n) + '</b></span>').join('') + (dl.length > 8 ? '<span class="chip">+' + (dl.length - 8) + '</span>' : '');
       return '<details class="grp" data-i="' + i + '"' + (open ? ' open' : '') + '><summary><span class="gi">' + esc(g.init) + '</span><span class="gc">' + nfmt(g.n) + (g.n === 1 ? ' barcode' : ' barcodes') + '</span><span class="chips">' + chips + '</span></summary><div class="gb">' + (open ? gbody(g) : '') + '</div></details>';
     }).join('') + (gs.length > SHOW ? '<p class="hint">A mostrar os primeiros ' + SHOW + ' de ' + nfmt(gs.length) + ' nºs iniciais. Usa os filtros para refinar.</p>' : '')
-      : '<div class="panel hint">' + (L.rows.length ? 'Nenhum barcode corresponde aos filtros.' : 'Não há barcodes do tipo 21.') + '</div>';
+      : '<div class="panel hint">' + (L.rows.length ? 'Nenhum barcode corresponde aos filtros' + (L.st !== 'all' ? ' e ao estado escolhido' : '') + '.' : 'Não há barcodes do tipo 21.') + '</div>';
   }
 
   function lbadge(){
@@ -312,7 +333,7 @@ details.grp summary .gc{min-width:0}
       if (!r.ok) throw new Error(d.error || 'Erro desconhecido');
       L.rows = d.rows.map(x => {
         const a = x.DECLAREDAMOUNT, v = (a === null || a === undefined || a === '') ? null : Math.round(Number(a) / 10000 * 10000) / 10000;
-        return { code: String(x.CONTAINERNUMBER == null ? '' : x.CONTAINERNUMBER), init: String(x.INITIALCONTAINERNMB == null ? '' : x.INITIALCONTAINERNMB).trim() || '(sem nº inicial)', den: (v === null || isNaN(v)) ? null : v, st: x.CONTAINERSTATUS };
+        return { code: String(x.CONTAINERNUMBER == null ? '' : x.CONTAINERNUMBER), init: String(x.INITIALCONTAINERNMB == null ? '' : x.INITIALCONTAINERNMB).trim() || '(sem nº inicial)', den: (v === null || isNaN(v)) ? null : v, st: x.CONTAINERSTATUS, rec: Number(x.Recebido) === 1, dep: x.DEPOSITREFERENCE || '' };
       });
       L.loaded = true;
       $('dlist').innerHTML = Array.from(new Set(L.rows.map(r => r.den).filter(v => v !== null))).sort((a, b) => a - b).map(v => '<option value="' + v + '">').join('');
@@ -332,6 +353,7 @@ details.grp summary .gc{min-width:0}
   $('tabCheck').onclick = () => showTab('check');
   $('tabList').onclick = () => showTab('list');
   $('lrel').onclick = lload;
+  $('lst').addEventListener('click', e => { const b = e.target.closest('[data-st]'); if (!b) return; L.st = b.dataset.st; $('lst').querySelectorAll('[data-st]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); if (L.loaded) lrender(); });
   $('lfbtn').onclick = e => { e.stopPropagation(); lopen($('lfpanel').hidden); };
   document.addEventListener('click', e => { if (!$('lfpanel').hidden && !$('lfpanel').contains(e.target) && !$('lfbtn').contains(e.target)) lopen(false); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('lfpanel').hidden) { lopen(false); $('lfbtn').focus(); } });
