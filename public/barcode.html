@@ -105,6 +105,8 @@ details.grp summary .gc{min-width:0}
 .stc .sc{padding:0 16px 12px;font:12px/1.7 "IBM Plex Mono",monospace;color:var(--muted);max-height:260px;overflow:auto}
 .stc.used .sl{color:var(--err)}.stc.free .sl{color:var(--ok)}.stc.pend .sl,.stc.warn .sl{color:var(--warn)}.stc.inv .sl{color:var(--muted)}
 .stc.pend{border-color:var(--warn)}
+.stc.wide[open]{grid-column:1/-1}
+.stc .sc{white-space:pre}
 .scroll table{border-collapse:collapse;font:12px "IBM Plex Mono",monospace;min-width:100%}
 .scroll th,.scroll td{padding:4px 10px;text-align:left;white-space:nowrap;border-bottom:1px solid var(--line)}
 </style>
@@ -289,16 +291,16 @@ details.grp summary .gc{min-width:0}
       const v = verdict(it.code, d); (groups[v.cls] || (groups[v.cls] = [])).push(it.code);
       const live = rowsFor(d.containers, 'CONTAINERNUMBER', it.code).filter(r => Number(pick(r, 'CONTAINERSTATUS')) !== -1);
       const deps = Array.from(new Set(live.map(r => String(pick(r, 'DEPOSITREFERENCE') || '').trim()).filter(Boolean)));
-      if (it.dep && deps.length && !deps.includes(it.dep)) other.push(it.code + ' (' + deps.join(', ') + ')');
+      if (it.dep && deps.length && !deps.includes(it.dep)) other.push(it.code + '  ·  mensagem: ' + it.dep + '  ·  VMS: ' + deps.join(', '));
     });
     const defs = [['used', 'Usados'], ['free', 'Não usados'], ['pend', 'Pendentes'], ['inv', 'Invalidados']];
     const refs = Array.from(new Set(items.map(x => x.dep).filter(Boolean)));
     const total = Object.keys(seen).length;
     const card = (cls, label, list) => '<details class="stc ' + cls + '"><summary><span class="sl">' + esc(label) + '</span><span class="sn">' + list.length + '</span></summary>' +
       (list.length ? '<div class="sc">' + list.map(esc).join('<br>') + '</div>' : '') + '</details>';
-    const extra = (dups.length ? card('warn', 'Repetidos na mensagem', dups) : '') + (other.length ? card('warn', 'Noutro depósito', other) : '');
+    const extra = (dups.length ? card('warn', 'Repetidos na mensagem', dups) : '') + (other.length ? card('warn wide', 'Noutro depósito', other) : '');
     S.text = 'Depósito ' + (refs.join(', ') || '—') + ' - ' + total + ' selos\n' + defs.map(([k, l]) => l + ': ' + groups[k].length).join('\n') +
-      (dups.length ? '\nRepetidos na mensagem: ' + dups.length : '') + (other.length ? '\nNoutro depósito: ' + other.length : '');
+      (dups.length ? '\nRepetidos na mensagem: ' + dups.length : '') + (other.length ? '\nNoutro depósito: ' + other.length + '\n' + other.join('\n') : '');
     return '<div class="panel" id="sum"><div class="sumh"><h2>Mensagem SAP' + (refs.length ? ' · depósito ' + esc(refs.join(', ')) : '') + ' · ' + total + ' selos</h2><button class="sec" id="cpy">Copiar</button></div>' +
       '<div class="stcs">' + defs.map(([k, l]) => card(k, l, groups[k])).join('') + extra + '</div></div>';
   }
