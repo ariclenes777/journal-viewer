@@ -94,6 +94,16 @@ details.grp summary .gc{min-width:0}
 .bc.inv{opacity:.55;text-decoration:line-through}
 .sealh{margin:12px 0 6px}.sealh .k{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
 .scroll{overflow:auto;border:1px solid var(--line);border-radius:6px}
+.sumh{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.sumh h2{margin:0;font-size:16px;font-weight:600;flex:1}
+.sumk{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.sumk .pill{min-width:0}
+table.sum{width:100%;border-collapse:collapse;font-size:13px}
+table.sum th,table.sum td{padding:6px 10px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+table.sum th{font-size:12px;color:var(--muted);font-weight:500}
+table.sum td.m{font-family:"IBM Plex Mono",monospace}
+table.sum td.w{white-space:normal;color:var(--muted)}
+table.sum .pill{min-width:0;font-size:12px;padding:2px 8px}
 .scroll table{border-collapse:collapse;font:12px "IBM Plex Mono",monospace;min-width:100%}
 .scroll th,.scroll td{padding:4px 10px;text-align:left;white-space:nowrap;border-bottom:1px solid var(--line)}
 </style>
@@ -110,11 +120,11 @@ details.grp summary .gc{min-width:0}
   <section id="viewCheck">
   <div class="panel">
     <label for="codes">Barcodes (um por linha, ou separados por vírgula)</label>
-    <textarea id="codes" placeholder="0045000000000175" spellcheck="false" autocomplete="off"></textarea>
+    <textarea id="codes" placeholder="0045000000000175&#10;ou cola aqui a mensagem SAP (depositNotificationFile)" spellcheck="false" autocomplete="off"></textarea>
     <div class="row">
       <button id="go">Verificar</button>
       <button class="sec" id="clr">Limpar</button>
-      <span class="hint">Até 100 barcodes.</span>
+      <span class="hint">Barcodes ou a mensagem SAP inteira (JSON): os containerNumber são lidos sozinhos.</span>
     </div>
   </div>
   <div id="msg" role="status" aria-live="polite"></div>
@@ -233,16 +243,80 @@ details.grp summary .gc{min-width:0}
       (seals.length > show.length ? '<div class="why">A mostrar os primeiros ' + show.length + '.</div>' : '');
   }
 
-  async function check(){
-    const list = Array.from(new Set($('codes').value.split(/[,;\r\n]+/).map(s => s.replace(/\s+/g, ' ').trim()).filter(Boolean)));
-    if (!list.length) { $('msg').innerHTML = '<div class="err">Indica pelo menos um barcode.</div>'; return; }
-    $('msg').textContent = ''; $('go').disabled = true;
+  // Mensagem SAP (depositNotificationFile): tira os containerNumber, com a referencia do deposito e o material
+  function parseMessage(text){
+    const t = text.trim();
+    if (!/containerNumber/i.test(t)) return null;
+    const items = [];
+    const take = (c, dep) => { const n = String(c.containerNumber == null ? '' : c.containerNumber).trim(); if (!n) return;
+      const mats = (c.materialDetails || []).map(m => (m.material || '') + (m.quantity ? ' × ' + m.quantity : '')).join(', ');
+      items.push({ code: n, dep: dep ? String(dep.referenceId || '') : '', mat: mats }); };
     try {
-      const r = await Progress.fetch('/api/barcode?codes=' + encodeURIComponent(list.join(',')));
+      const j = JSON.parse(t);
+      const walk = (o, dep) => {
+        if (Array.isArray(o)) { o.forEach(x => walk(x, dep)); return; }
+        if (!o || typeof o !== 'object') return;
+        if (Array.isArray(o.containerList)) { o.containerList.forEach(c => take(c, o)); return; }
+        Object.keys(o).forEach(k => walk(o[k], dep));
+      };
+      walk(j, null);
+    } catch (e) {
+      // JSON incompleto ou com erros: le so os numeros
+      const re = /"containerNumber"\s*:\s*"([^"]+)"/gi; let m;
+      while ((m = re.exec(t))) items.push({ code: m[1].trim(), dep: '', mat: '' });
+    }
+    return items;
+  }
+  let msgItems = null;
+  async function fetchAll(list){
+    const merged = { codes: [], containers: { rows: [] }, units: { rows: [] }, receiving: { rows: [] }, txncat: { rows: [] } };
+    for (let i = 0; i < list.length; i += 100) {
+      const r = await Progress.fetch('/api/barcode?codes=' + encodeURIComponent(list.slice(i, i + 100).join(',')));
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || 'Erro desconhecido');
+      merged.codes.push(...d.codes);
+      ['containers', 'units', 'receiving', 'txncat'].forEach(k => { merged[k].rows.push(...((d[k] && d[k].rows) || [])); });
+    }
+    return merged;
+  }
+  function summaryHtml(items, d){
+    const count = {}, seen = {};
+    const rows = items.map(it => {
+      const v = verdict(it.code, d); count[v.label] = (count[v.label] || 0) + 1;
+      const dup = seen[it.code] ? ' (repetido na mensagem)' : ''; seen[it.code] = 1;
+      const live = rowsFor(d.containers, 'CONTAINERNUMBER', it.code).filter(r => Number(pick(r, 'CONTAINERSTATUS')) !== -1);
+      const deps = Array.from(new Set(live.map(r => pick(r, 'DEPOSITREFERENCE')).filter(Boolean)));
+      let note = (v.cls === 'free' ? 'Não existe no VMS: a notificação deste selo não chegou (ou falhou).' : v.why) + dup;
+      if (it.dep && deps.length && !deps.some(x => String(x).trim() === it.dep)) note = 'No VMS está no depósito ' + deps.join(', ') + ', não no ' + it.dep + '. ' + note;
+      return { it, v, deps, note };
+    });
+    const order = ['Por receber', 'Recebido (usado)', 'Não usado', 'Invalidado'];
+    const cls = { 'Por receber': 'pend', 'Recebido (usado)': 'used', 'Não usado': 'free', 'Invalidado': 'inv' };
+    const chips = order.filter(k => count[k]).map(k => '<span class="pill ' + cls[k] + '">' + esc(k) + ': ' + count[k] + '</span>').join('');
+    const refs = Array.from(new Set(items.map(x => x.dep).filter(Boolean)));
+    return '<div class="panel" id="sum"><div class="sumh"><h2>Estado dos selos da mensagem' + (refs.length ? ' · depósito ' + esc(refs.join(', ')) : '') + ' · ' + items.length + ' selos</h2><button class="sec" id="cpy">Copiar resumo</button></div>' +
+      '<div class="sumk">' + chips + '</div><div class="scroll"><table class="sum"><thead><tr><th>#</th><th>Selo</th><th>Estado</th><th>Depósito no VMS</th><th>Material</th><th>Nota</th></tr></thead><tbody>' +
+      rows.map((x, i) => '<tr><td>' + (i + 1) + '</td><td class="m">' + esc(x.it.code) + '</td><td><span class="pill ' + x.v.cls + '">' + esc(x.v.label) + '</span></td><td class="m">' + esc(x.deps.join(', ') || '—') + '</td><td class="m">' + esc(x.it.mat || '—') + '</td><td class="w">' + esc(x.note) + '</td></tr>').join('') +
+      '</tbody></table></div></div>';
+  }
+  async function check(){
+    const raw = $('codes').value;
+    msgItems = parseMessage(raw);
+    const list = msgItems ? Array.from(new Set(msgItems.map(x => x.code)))
+                          : Array.from(new Set(raw.split(/[,;\r\n]+/).map(s => s.replace(/\s+/g, ' ').trim()).filter(Boolean)));
+    if (!list.length) { $('msg').innerHTML = '<div class="err">' + (msgItems ? 'A mensagem não tem nenhum containerNumber.' : 'Indica pelo menos um barcode.') + '</div>'; return; }
+    $('msg').textContent = ''; $('go').disabled = true;
+    try {
+      const d = await fetchAll(list);
       const rows = d.codes.map(c => { const v = verdict(c, d); return '<div class="res"><span class="pill ' + v.cls + '">' + v.label + '</span><div><div class="code">' + esc(c) + '</div><div class="why">' + esc(v.why) + '</div>' + details(c, d) + '</div></div>'; }).join('');
-      $('out').innerHTML = '<div class="panel">' + rows + '</div>';
+      $('out').innerHTML = '<div class="panel">' + rows + '</div>' + (msgItems ? summaryHtml(msgItems, d) : '');
+      if (msgItems) {
+        $('msg').innerHTML = '<div class="hint" style="margin-bottom:12px">Mensagem SAP lida: ' + msgItems.length + ' selos. <a href="#sum">Ver o resumo no fim ↓</a></div>';
+        $('cpy').onclick = () => {
+          const tsv = ['Selo\tEstado\tDeposito VMS\tMaterial\tNota'].concat(Array.from($('sum').querySelectorAll('tbody tr')).map(tr => Array.from(tr.cells).slice(1).map(td => td.textContent).join('\t'))).join('\n');
+          navigator.clipboard.writeText(tsv).then(() => { $('cpy').textContent = 'Copiado'; setTimeout(() => $('cpy').textContent = 'Copiar resumo', 1500); });
+        };
+      }
     } catch (e) {
       $('out').innerHTML = ''; $('msg').innerHTML = '<div class="err">' + esc(e.message) + '</div>';
     } finally { $('go').disabled = false; }

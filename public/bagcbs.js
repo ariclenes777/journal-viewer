@@ -52,8 +52,14 @@
     if (sig === lastSig && out.querySelector('[data-bagcbs]')) return;
     lastSig = sig;
     items.forEach(function (x) { addFact(x.el, 'CBS (cofre)', 'a procurar...'); });
-    fetch('/api/bagcbs?codes=' + encodeURIComponent(sig))
-      .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || 'Erro'); return d; }); })
+    // em lotes de 100 (limite do servidor), juntando as linhas
+    var codes = items.map(function (x) { return x.code; }), chunks = [];
+    for (var i = 0; i < codes.length; i += 100) chunks.push(codes.slice(i, i + 100));
+    Promise.all(chunks.map(function (c) {
+      return fetch('/api/bagcbs?codes=' + encodeURIComponent(c.join(',')))
+        .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || 'Erro'); return d; }); });
+    }))
+      .then(function (parts) { return { rows: parts.reduce(function (a, d) { return a.concat(d.rows || []); }, []) }; })
       .then(function (d) {
         items.forEach(function (x) {
           var rows = (d.rows || []).filter(function (r) { return k(r.Saco) === k(x.code); });
